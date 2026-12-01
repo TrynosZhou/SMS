@@ -188,7 +188,6 @@
               <th (click)="applySort('role')" [class.ul-th--active]="sortKey === 'role'">
                 Role <span class="ul-sort">{{ sortIndicator('role') }}</span>
               </th>
-              <th>Linked children</th>
               <th>Status</th>
               <th (click)="applySort('loginAt')" [class.ul-th--active]="sortKey === 'loginAt'">
                 Date &amp; time of entry <span class="ul-sort">{{ sortIndicator('loginAt') }}</span>
@@ -202,7 +201,6 @@
               <th (click)="applySort('timeSpentSeconds')" [class.ul-th--active]="sortKey === 'timeSpentSeconds'">
                 Duration <span class="ul-sort">{{ sortIndicator('timeSpentSeconds') }}</span>
               </th>
-              <th>Modules</th>
               <th (click)="applySort('sessionId')" [class.ul-th--active]="sortKey === 'sessionId'">
                 Session <span class="ul-sort">{{ sortIndicator('sessionId') }}</span>
               </th>
@@ -227,14 +225,6 @@
                 <span class="ul-role" [ngClass]="'ul-role--' + (s.role || 'default')">{{ formatRole(s.role) }}</span>
               </td>
               <td>
-                <div class="ul-children" *ngIf="childList(s).length; else childrenFallback">
-                  <span class="ul-child-chip" *ngFor="let child of childList(s)">{{ child }}</span>
-                </div>
-                <ng-template #childrenFallback>
-                  <span [class.ul-children__none]="isParent(s)">{{ isParent(s) ? 'No linked children' : '—' }}</span>
-                </ng-template>
-              </td>
-              <td>
                 <span class="ul-status" [class.ul-status--active]="isSessionActive(s)" [class.ul-status--out]="!isSessionActive(s)">
                   {{ isSessionActive(s) ? 'Active' : 'Logged out' }}
                 </span>
@@ -243,12 +233,6 @@
               <td [title]="s.lastActivityAt">{{ s.lastActivityAt ? (s.lastActivityAt | date:'medium') : '—' }}</td>
               <td [title]="s.logoutAt">{{ s.logoutAt ? (s.logoutAt | date:'medium') : '—' }}</td>
               <td>{{ formatDuration(s.timeSpentSeconds) }}</td>
-              <td>
-                <div class="ul-module-chips" *ngIf="parseModules(s.modules).length; else noModules">
-                  <span class="ul-module-chip" *ngFor="let m of parseModules(s.modules)">{{ m }}</span>
-                </div>
-                <ng-template #noModules>—</ng-template>
-              </td>
               <td>
                 <div class="ul-session-id" *ngIf="s.sessionId; else noSession">
                   <code>{{ truncateSessionId(s.sessionId) }}</code>

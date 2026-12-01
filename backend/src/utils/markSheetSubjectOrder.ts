@@ -101,6 +101,27 @@ function coreSubjectBucket(name: string): CoreBucket | null {
   return null;
 }
 
+/**
+ * Pass-rate core average: the sum of the three core subject scores
+ * (Mathematics + English + Science) ÷ 3. Used for the "students scoring 70% and
+ * above" pass rate. Unlike the Average column the divisor is fixed at 3, so a
+ * class that does not offer a core subject counts that subject as 0.
+ */
+export function computeCorePassAverage(
+  subjectMarksById: Record<string, { score?: number; percentage?: number } | undefined>,
+  classSubjects: Array<{ id: string; name?: string }>
+): number {
+  const buckets: Record<CoreBucket, number> = { mathematics: 0, english: 0, science: 0 };
+  for (const subject of classSubjects) {
+    const bucket = coreSubjectBucket(subject.name || '');
+    if (!bucket) continue;
+    const cell = subjectMarksById[subject.id];
+    buckets[bucket] = Math.round(Number(cell?.score ?? cell?.percentage) || 0);
+  }
+  const total = buckets.mathematics + buckets.english + buckets.science;
+  return Number((total / MARK_SHEET_CORE_SUBJECT_COUNT).toFixed(2));
+}
+
 /** Mark-sheet rule: sum of core subject marks (each out of 100) ÷ 3. */
 export function computeCoreAverageFromMarks(
   marks: Array<{

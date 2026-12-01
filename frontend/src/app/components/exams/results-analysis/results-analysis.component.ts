@@ -7,7 +7,9 @@ import autoTable from 'jspdf-autotable';
 import { activatePageLoad } from '../../../utils/route-activation';
 import {
   computeCoreMarkSheetTotals,
+  computeCorePassAverage,
   formatMarkSheetAverage,
+  isCoreSubjectName,
   sortMarkSheetSubjectsForDisplay
 } from '../../../utils/mark-sheet-subject-order';
 import { pdfBlobViewerUrl } from '../../../utils/pdf-preview.util';
@@ -152,17 +154,19 @@ export class ResultsAnalysisComponent implements OnInit, OnDestroy {
     const allRows = this.markSheetData?.markSheet || [];
     const students = this.allStudentsRanked.length;
     const subjects = this.markSheetData?.subjects?.length || 0;
+    const subjectList = this.markSheetData?.subjects || [];
     const classAverage =
       students > 0
         ? Math.round((this.allStudentsRanked.reduce((sum, row) => sum + row.average, 0) / students) * 10) / 10
         : 0;
-    const passEligible = this.allStudentsRanked.filter((row) => {
-      const raw = allRows.find((r: any) => r.studentId === row.studentId);
-      return raw?.includeInClassPassRate !== false;
-    });
-    const passCount = passEligible.filter((row) => row.average >= 70).length;
+    // Pass rate — "students scoring 70% and above". Each student's core average is
+    // (Mathematics + English + Science) ÷ 3 and a student passes at 70 or above.
+    const passEligible = allRows.filter((row: any) => row.includeInClassPassRate !== false);
+    const passCount = passEligible.filter(
+      (row: any) => computeCorePassAverage(row, subjectList) >= 70
+    ).length;
     const passRate =
-      passEligible.length > 0 ? Math.round((passCount / passEligible.length) * 1000) / 10 : 0;
+      passEligible.length > 0 ? Math.round((passCount / passEligible.length) * 100) : 0;
     const avgSubjectPass =
       this.subjectPassRates.length > 0
         ? Math.round(
@@ -354,11 +358,15 @@ export class ResultsAnalysisComponent implements OnInit, OnDestroy {
     const rows = [...this.markSheetData.markSheet];
     const subjects = this.markSheetData.subjects || [];
 
-    this.subjectPassRates = subjects.map((subject: any) => ({
-      id: subject.id,
-      name: subject.name,
-      passRate: this.computeSubjectPassRate(subject.id, rows)
-    }));
+    // Pass rate is calculated from the core subjects only (Mathematics, English,
+    // Science), so the subject pass-rate list is limited to those subjects.
+    this.subjectPassRates = subjects
+      .filter((subject: any) => isCoreSubjectName(subject.name || ''))
+      .map((subject: any) => ({
+        id: subject.id,
+        name: subject.name,
+        passRate: this.computeSubjectPassRate(subject.id, rows)
+      }));
 
     const ranked: StudentRank[] = rows
       .map((row: any) => ({
@@ -765,7 +773,7 @@ export class ResultsAnalysisComponent implements OnInit, OnDestroy {
       ...tableBase,
       startY: y,
       margin: { left: marginX, right: marginX },
-      head: [['Students', 'Subjects', 'Class average', 'Pass rate (≥70%)', 'Avg subject pass']],
+      head: [['Students', 'Subjects', 'Class average', 'Students scoring 70% and above', 'Avg core subject pass']],
       body: [[
         String(stats.students),
         String(stats.subjects),
@@ -786,7 +794,7 @@ export class ResultsAnalysisComponent implements OnInit, OnDestroy {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.setTextColor(...navy);
-    doc.text('Subject pass rates', marginX, y);
+    doc.text('Core subject pass rates', marginX, y);
     y += 3;
 
     autoTable(doc, {

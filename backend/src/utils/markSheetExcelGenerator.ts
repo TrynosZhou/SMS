@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import { Settings } from '../entities/Settings';
-import { formatMarkSheetAverage } from './markSheetSubjectOrder';
+import { computeCorePassAverage, formatMarkSheetAverage } from './markSheetSubjectOrder';
 
 interface MarkSheetExcelData {
   class: {
@@ -44,12 +44,15 @@ export function createMarkSheetExcel(
 ): Buffer {
   const rows: (string | number)[][] = [];
 
-  // Pass rate (like PDF): only students included for class pass rate
+  // Pass rate — "students scoring 70% and above". Each student's core average is
+  // (Mathematics + English + Science) ÷ 3 and a student passes at 70 or above.
   const passRateRows = data.markSheet.filter((r) => r.includeInClassPassRate !== false);
-  const passCount = passRateRows.filter((r) => r.average >= 70).length;
+  const passCount = passRateRows.filter(
+    (r) => computeCorePassAverage(r.subjects, data.subjects) >= 70
+  ).length;
   const passRate =
     passRateRows.length > 0 ? Math.round((passCount / passRateRows.length) * 100) : 0;
-  rows.push([`Pass Rate: ${passRate}% (students with 70% and above)`]);
+  rows.push([`Students scoring 70% and above: ${passRate}%`]);
 
   // Class teacher (like PDF)
   const classTeacherName = (data.class as any)?.classTeacherName;

@@ -63,14 +63,16 @@
     <div class="rco-toolbar">
       <div class="rco-toolbar__filters">
         <label class="rco-field">
-          <span class="rco-field__label">Term</span>
+          <span class="rco-field__label">Term <span class="rco-field__req" aria-hidden="true">*</span></span>
           <select class="rco-input" [(ngModel)]="termFilter" (change)="onFilterChange()">
+            <option value="" disabled>Select a term…</option>
             <option *ngFor="let opt of termOptions" [value]="opt.value">{{ opt.label }}</option>
           </select>
         </label>
         <label class="rco-field">
-          <span class="rco-field__label">Exam Type</span>
+          <span class="rco-field__label">Exam Type <span class="rco-field__req" aria-hidden="true">*</span></span>
           <select class="rco-input" [(ngModel)]="examTypeFilter" (change)="onFilterChange()">
+            <option value="" disabled>Select an exam type…</option>
             <option *ngFor="let opt of examTypeOptions" [value]="opt.value">{{ opt.label }}</option>
           </select>
         </label>
@@ -78,12 +80,22 @@
           type="button"
           class="rco-btn rco-btn--primary"
           (click)="onFilterChange()"
-          [disabled]="loading">Apply</button>
+          [disabled]="loading || !filtersReady">Apply</button>
       </div>
     </div>
 
+    <!-- Prompt to select filters -->
+    <div class="rco-state rco-state--prompt" *ngIf="!loading && !filtersReady">
+      <div class="rco-empty-icon" aria-hidden="true">🎯</div>
+      <h2 class="rco-empty-title">Select a term and exam type</h2>
+      <p>
+        Choose a <strong>term</strong> and an <strong>exam type</strong> above to view the list of parents
+        who have not yet accessed their linked children's report cards.
+      </p>
+    </div>
+
     <!-- Empty -->
-    <div class="rco-state rco-state--empty" *ngIf="!loading && parents.length === 0">
+    <div class="rco-state rco-state--empty" *ngIf="!loading && filtersReady && parents.length === 0">
       <ng-container *ngIf="publishedExamsCount > 0; else noPublishedResults">
         <div class="rco-empty-icon" aria-hidden="true">✅</div>
         <h2 class="rco-empty-title">All caught up</h2>
@@ -100,7 +112,7 @@
     </div>
 
     <!-- Master / detail -->
-    <div class="rco-layout" *ngIf="loading || parents.length > 0">
+    <div class="rco-layout" *ngIf="(loading || parents.length > 0) && filtersReady">
       <!-- Left: parent list -->
       <section class="rco-panel rco-panel--list" aria-label="Parents to contact">
         <div class="rco-panel__head">

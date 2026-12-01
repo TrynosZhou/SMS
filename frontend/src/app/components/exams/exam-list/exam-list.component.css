@@ -286,7 +286,7 @@
 }
 
 .exam-form-grid--with-action {
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.1fr) auto;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(200px, 1.1fr) minmax(190px, 1.2fr) auto;
   align-items: start;
 }
 

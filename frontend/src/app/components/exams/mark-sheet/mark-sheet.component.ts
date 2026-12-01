@@ -5,6 +5,7 @@ import { finalize } from 'rxjs/operators';
 import { activatePageLoad } from '../../../utils/route-activation';
 import {
   computeCoreMarkSheetTotals,
+  computeCorePassAverage,
   formatMarkSheetAverage,
   getMarkSheetScoreColor,
   isCoreSubjectName,
@@ -480,6 +481,14 @@ setTimeout(() => this.error = '', 5000);
     return computeCoreMarkSheetTotals(row, this.orderedSubjects);
   }
 
+  /**
+   * Pass-rate core average: (Mathematics + English + Science) ÷ 3, used to decide
+   * whether a student counts as "scoring 70% and above" in the pass-rate tile.
+   */
+  getCorePassAverage(row: any): number {
+    return computeCorePassAverage(row, this.orderedSubjects);
+  }
+
   getCoreAverageDisplay(row: any): string {
     return formatMarkSheetAverage(this.getCoreTotals(row).average);
   }
@@ -575,39 +584,27 @@ setTimeout(() => this.error = '', 5000);
     );
     this.statistics.highestScore = Math.max(...averages);
     this.statistics.lowestScore = Math.min(...averages);
-    // Core-subject pass rate: only students ticked for pass rate (default all)
-    const marksForPassRate = marks.filter((row: any) => row.includeInClassPassRate !== false);
-    const coreSubjectIds: string[] = (() => {
-      if (!this.markSheetData?.subjects) return [];
-      const ids: string[] = [];
-      this.orderedSubjects.forEach((s: any) => {
-        if (isCoreSubjectName(s.name || '')) {
-          ids.push(s.id);
-        }
-      });
-      return ids;
-    })();
-    const studentsWithCore = marksForPassRate.map((row: any) => {
-      const corePercentages: number[] = coreSubjectIds
-        .map(id => row.subjects?.[id]?.percentage)
-        .filter((p: any) => Number.isFinite(p));
-      if (corePercentages.length === 0) return { hasCore: false, coreAvg: 0 };
-      const coreAvg =
-        corePercentages.reduce((a, b) => a + b, 0) /
-        (coreSubjectIds.length || 1);
-      return { hasCore: true, coreAvg };
-    });
-    const denominator = studentsWithCore.filter((s: { hasCore: boolean; coreAvg: number }) => s.hasCore).length;
-    const passedCore = studentsWithCore.filter((s: { hasCore: boolean; coreAvg: number }) => s.hasCore && s.coreAvg >= 70).length;
-    this.statistics.passRate = denominator ? Math.round((passedCore / denominator) * 100) : 0;
+    // Percentage pass rate — "students scoring 70% and above".
+    // Each student's core average is (Mathematics + English + Science) ÷ 3 (fixed
+    // divisor 3). A student passes when that core average is 70 or above; the rate
+    // is the share of counted students who pass, rounded to the nearest whole number.
+    const passRateRows = marks.filter((row: any) => row.includeInClassPassRate !== false);
+    const passedCore = passRateRows.filter(
+      (row: any) => this.getCorePassAverage(row) >= 70
+    ).length;
+    this.statistics.passRate = passRateRows.length
+      ? Math.round((passedCore / passRateRows.length) * 100)
+      : 0;
 
     // Distribution
     const highCount = averages.filter((avg: number) => avg >= 70).length;
-    const below70Core = studentsWithCore.filter((s: { hasCore: boolean; coreAvg: number }) => s.hasCore && s.coreAvg < 70).length;
+    const below70Core = passRateRows.length - passedCore;
 
     this.statistics.highAchieversPercent = total ? Math.round((highCount / total) * 100) : 0;
     this.statistics.midRangePercent = 0; // deprecated in UI
-    this.statistics.lowPerformersPercent = denominator ? Math.round((below70Core / denominator) * 100) : 0;
+    this.statistics.lowPerformersPercent = passRateRows.length
+      ? Math.round((below70Core / passRateRows.length) * 100)
+      : 0;
     this.statistics.topPerformers = marks
       .sort((a: any, b: any) => this.getCoreTotals(b).average - this.getCoreTotals(a).average)
       .slice(0, 3)
@@ -708,7 +705,16 @@ setTimeout(() => this.error = '', 5000);
     return getMarkSheetScoreColor(average);
   }
 
-  /** Subject pass rate: % scoring ≥ 70 among students included in pass rate only. */
+  /** True when a subject is one of the core subjects (Mathematics, English, Science). */
+  isCoreSubject(subject: any): boolean {
+    return isCoreSubjectName(subject?.name || '');
+  }
+
+  /**
+   * Subject pass rate for a core subject: % scoring ≥ 70 among students included
+   * in pass rate only. Pass rate is defined from the core subjects alone, so this
+   * is only used for Mathematics, English and Science.
+   */
   getSubjectPassRate(subjectId: string): number {
     if (!this.markSheetData?.markSheet?.length) return 0;
     const rows = this.markSheetData.markSheet.filter(

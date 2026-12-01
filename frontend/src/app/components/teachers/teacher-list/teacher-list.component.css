@@ -757,12 +757,14 @@
   margin: 16px 0 0;
   background: #fff;
   border-radius: 8px;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   border: none;
 }
 
 .manage-teachers-table {
   width: 100%;
+  min-width: 1180px;
   border-collapse: collapse;
   font-size: 0.88rem;
   background: #fff;
@@ -806,6 +808,8 @@
 .manage-teachers-table th:last-child {
   border-right: none;
   text-align: center;
+  width: 240px;
+  min-width: 240px;
 }
 
 .manage-teachers-table th.sortable {
@@ -909,6 +913,8 @@
   cursor: pointer;
   font-family: inherit;
   line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .action-btn:hover:not(:disabled) {
@@ -952,6 +958,8 @@
 
 .manage-teachers-table tbody td:last-child {
   border-right: none;
+  min-width: 240px;
+  width: 240px;
 }
 
 .manage-teachers-table tbody tr:last-child td {
@@ -983,7 +991,8 @@
   gap: 8px;
   align-items: center;
   justify-content: center;
-  min-width: 180px;
+  min-width: 240px;
+  width: 240px;
 }
 
 .manage-teachers-pagination {
@@ -1100,7 +1109,7 @@
   }
 
   .manage-teachers-table {
-    min-width: 920px;
+    min-width: 1180px;
   }
 
   .manage-teachers-toolbar--primary {

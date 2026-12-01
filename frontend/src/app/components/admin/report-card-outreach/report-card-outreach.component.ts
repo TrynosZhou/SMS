@@ -38,20 +38,23 @@ export class ReportCardOutreachComponent implements OnInit, OnDestroy {
   loading = false;
   error = '';
 
-  // Server-side filters
+  // Server-side filters — both are required before loading the list
   termFilter = '';
-  examTypeFilter = ''; // '' = all exam types
+  examTypeFilter = '';
   readonly examTypeOptions = [
-    { value: '', label: 'All exam types' },
     { value: 'mid_term', label: 'Mid-Term' },
     { value: 'end_term', label: 'End-Term' }
   ];
   readonly termOptions = [
-    { value: '', label: 'All terms' },
     { value: 'Term 1', label: 'Term 1' },
     { value: 'Term 2', label: 'Term 2' },
     { value: 'Term 3', label: 'Term 3' }
   ];
+
+  /** True only when both a term and an exam type have been selected. */
+  get filtersReady(): boolean {
+    return !!this.termFilter && !!this.examTypeFilter;
+  }
 
   // Client-side search within the loaded list
   searchQuery = '';
@@ -73,7 +76,8 @@ export class ReportCardOutreachComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    this.loadParents();
+    // The list is only loaded once the user has selected both a term and an
+    // exam type. The UI prompts for selection when filters are not ready.
     this.cdr.detectChanges();
   }
 
@@ -113,6 +117,18 @@ export class ReportCardOutreachComponent implements OnInit, OnDestroy {
   onFilterChange(): void {
     this.selectedParentId = null;
     this.sendStates.clear();
+    this.sendPdfStates.clear();
+
+    // Only load the list when both a term and an exam type are selected.
+    if (!this.filtersReady) {
+      this.parents = [];
+      this.totalParents = 0;
+      this.totalUnviewed = 0;
+      this.publishedExamsCount = 0;
+      this.cdr.detectChanges();
+      return;
+    }
+
     this.loadParents();
   }
 

@@ -72,6 +72,37 @@ export function computeCoreMarkSheetTotals(
   };
 }
 
+/**
+ * Pass-rate core average: the sum of the three core subject scores
+ * (Mathematics + English + Science) ÷ 3. Used for the "students scoring 70% and
+ * above" pass rate. Unlike the Average column the divisor is fixed at 3, so a
+ * class that does not offer a core subject counts that subject as 0.
+ */
+export function computeCorePassAverage(
+  row: { subjects?: Record<string, { score?: number; percentage?: number }> },
+  classSubjects: Array<{ id: string; name?: string }>
+): number {
+  const buckets = { mathematics: 0, english: 0, science: 0 };
+  for (const subject of classSubjects) {
+    const n = normalizeSubjectName(subject.name || '');
+    let bucket: 'mathematics' | 'english' | 'science' | null = null;
+    if (n === 'mathematics' || n === 'math' || n === 'maths') {
+      bucket = 'mathematics';
+    } else if (n === 'english' || n.startsWith('english')) {
+      bucket = 'english';
+    } else if (n === 'science' || n.startsWith('science')) {
+      bucket = 'science';
+    }
+    if (!bucket) {
+      continue;
+    }
+    const cell = row.subjects?.[subject.id];
+    buckets[bucket] = Math.round(Number(cell?.score ?? cell?.percentage) || 0);
+  }
+  const total = buckets.mathematics + buckets.english + buckets.science;
+  return Number((total / MARK_SHEET_CORE_SUBJECT_COUNT).toFixed(2));
+}
+
 /** Report-card summary: sum of core subject scores on the card ÷ 3 (matches mark sheet). */
 export function computeCoreAverageFromReportSubjects(
   subjects: Array<{

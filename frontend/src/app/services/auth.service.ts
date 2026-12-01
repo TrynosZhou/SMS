@@ -52,6 +52,9 @@ export class AuthService {
   private inactivityTimeoutMs = 30 * 60 * 1000;
   private inactivityTimerId: any = null;
   private lastActivityKey = 'lastActivityTimestamp';
+  /** Heartbeat interval (ms) used to keep lastActivityAt / duration up to date on the backend. */
+  private readonly heartbeatIntervalMs = 60 * 1000;
+  private heartbeatTimerId: any = null;
 
   constructor(
     private http: HttpClient,
@@ -64,6 +67,9 @@ export class AuthService {
       this.currentUserSubject.next(JSON.parse(user));
     }
     this.initInactivityTracking();
+    // Record a logout (best-effort) when the tab/window is closed so session
+    // duration is captured even without an explicit sign-out.
+    window.addEventListener('beforeunload', () => this.sendBeaconLogout());
   }
 
   login(identifier: string, password: string, teacherId?: string): Observable<any> {
@@ -94,6 +100,7 @@ export class AuthService {
           }
           // Update BehaviorSubject immediately
           this.currentUserSubject.next(response.user);
+          this.startHeartbeat();
         } else {
           console.error('Invalid login response:', response);
           throw new Error('Invalid response from server');
@@ -149,6 +156,10 @@ export class AuthService {
     } else {
       sessionStorage.removeItem(this.logoutReasonKey);
     }
+    // Notify the backend so logoutAt and session duration are recorded for every
+    // logout path (manual, session-timeout, unauthorized).
+    this.sendBackendLogout().catch(() => {});
+    this.stopHeartbeat();
     sessionStorage.removeItem('token');
     sessionStorage.removeItem('user');
     sessionStorage.removeItem('sessionId');
@@ -524,6 +535,86 @@ export class AuthService {
     }
     this.logout('session-timeout');
     alert('You have been logged out due to inactivity. Please sign in again.');
+  }
+
+  /**
+   * Periodically ping the backend activity endpoint so lastActivityAt and
+   * session duration stay current for every authenticated user (including
+   * parents, whose route changes are not otherwise reported).
+   */
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    if (!this.isAuthenticated()) {
+      return;
+    }
+    this.heartbeatTimerId = window.setInterval(() => {
+      if (!this.isAuthenticated()) {
+        this.stopHeartbeat();
+        return;
+      }
+      this.sendHeartbeat().catch(() => {});
+    }, this.heartbeatIntervalMs);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimerId) {
+      window.clearInterval(this.heartbeatTimerId);
+      this.heartbeatTimerId = null;
+    }
+  }
+
+  private sendHeartbeat(): Promise<void> {
+    const token = this.getToken();
+    if (!token) {
+      return Promise.resolve();
+    }
+    const sessionId = sessionStorage.getItem('sessionId') || undefined;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    };
+    if (sessionId) headers['X-Session-Id'] = sessionId;
+    return fetch(`${this.apiUrl}/audit/activity`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ module: 'heartbeat' })
+    }).then(() => undefined);
+  }
+
+  /** Tell the backend to close the open session (sets logoutAt + duration). */
+  private sendBackendLogout(): Promise<void> {
+    const token = this.getToken();
+    if (!token) {
+      return Promise.resolve();
+    }
+    return fetch(`${this.apiUrl}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Authorization: `Bearer ${token}` }
+    }).then(() => undefined);
+  }
+
+  /**
+   * Best-effort logout when the page is unloaded. Uses sendBeacon so the
+   * request has a chance to complete even while the tab is closing.
+   */
+  private sendBeaconLogout(): void {
+    const token = this.getToken();
+    if (!token) {
+      return;
+    }
+    try {
+      const url = `${this.apiUrl}/auth/logout`;
+      const body = new Blob([JSON.stringify({})], { type: 'application/json' });
+      // sendBeacon does not allow custom headers, so the token is appended to
+      // the body and the backend logout reads it via the auth middleware
+      // (Authorization header is not available on beacon requests).
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        navigator.sendBeacon(`${url}?token=${encodeURIComponent(token)}`, body);
+      }
+    } catch {
+      // Ignore — the page is closing anyway.
+    }
   }
 }
 

@@ -47,7 +47,7 @@
       </article>
       <article class="ms-stat">
         <span class="ms-stat__value">{{ statistics.passRate }}%</span>
-        <span class="ms-stat__label">Pass rate</span>
+        <span class="ms-stat__label">Students scoring 70% and above</span>
       </article>
       <article class="ms-stat">
         <span class="ms-stat__value">{{ statistics.highestScore }}%</span>
@@ -192,7 +192,7 @@
       </article>
       <article class="ms-stat-card">
         <span class="ms-stat-card__value">{{ statistics.passRate }}%</span>
-        <span class="ms-stat-card__label">Pass rate (core ≥ 70%)</span>
+        <span class="ms-stat-card__label">Students scoring 70% and above</span>
       </article>
       <article class="ms-stat-card">
         <span class="ms-stat-card__value">{{ statistics.highAchieversPercent }}%</span>
@@ -238,7 +238,7 @@
             <th *ngFor="let subject of (orderedSubjects | safeArray)" class="ms-th ms-th--subject subject-col">
               <div class="subject-header">
                 <div class="subject-name" [title]="subject.name">{{ subject.name }}</div>
-                <div class="subject-pass-rate">{{ getSubjectPassRate(subject.id) }}% pass</div>
+                <div class="subject-pass-rate" *ngIf="isCoreSubject(subject)">{{ getSubjectPassRate(subject.id) }}% pass</div>
               </div>
             </th>
           </tr>

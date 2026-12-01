@@ -10,7 +10,6 @@ import { PermissionService } from './services/permission.service';
 import { LicenseService } from './services/license.service';
 import { ThemeService } from './services/theme.service';
 import { AuditService } from './services/audit.service';
-import { environment } from '../environments/environment';
 import { LogoutConfirmService } from './services/logout-confirm.service';
 import { SuccessConfirmService } from './services/success-confirm.service';
 import { ConnectivityService } from './services/connectivity.service';
@@ -1445,11 +1444,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if (!confirmed) {
         return;
       }
-      fetch(`${environment.apiUrl}/auth/logout`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { Authorization: `Bearer ${this.authService.getToken() || ''}` },
-      }).finally(() => this.authService.logout('manual', { skipConfirm: true }));
+      this.authService.logout('manual', { skipConfirm: true });
     });
   }
 

@@ -208,6 +208,7 @@
   letter-spacing: 0.06em;
   color: var(--rco-navy);
 }
+.rco-field__req { color: #dc2626; margin-left: 2px; }
 .rco-input {
   padding: 0.5rem 0.65rem;
   border: 1px solid var(--rco-border);
@@ -534,6 +535,13 @@
 .rco-state { padding: 2rem 1rem; text-align: center; }
 .rco-state--error p { color: #b91c1c; margin-bottom: 0.75rem; font-weight: 600; }
 .rco-state--empty { color: var(--rco-muted); }
+.rco-state--prompt {
+  color: var(--rco-muted);
+  max-width: 34rem;
+  margin: 0 auto;
+}
+.rco-state--prompt p { margin: 0 auto; max-width: 32rem; line-height: 1.55; }
+.rco-state--prompt strong { color: var(--rco-navy); }
 .rco-empty-icon { font-size: 2.25rem; margin-bottom: 0.5rem; }
 .rco-empty-title {
   font-family: var(--rco-serif);

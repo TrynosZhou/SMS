@@ -1,5 +1,6 @@
 import { Settings } from '../entities/Settings';
 import {
+  computeCorePassAverage,
   formatMarkSheetAverage,
   isCoreSubjectName,
 } from './markSheetSubjectOrder';
@@ -119,8 +120,12 @@ export function createMarkSheetHTML(
   const generatedDate = generated.toLocaleDateString('en-GB');
   const generatedTime = generated.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
+  // Pass rate — "students scoring 70% and above". Each student's core average is
+  // (Mathematics + English + Science) ÷ 3 and a student passes at 70 or above.
   const passRateRows = data.markSheet.filter((r) => r.includeInClassPassRate !== false);
-  const passCount = passRateRows.filter((r) => r.average >= 70).length;
+  const passCount = passRateRows.filter(
+    (r) => computeCorePassAverage(r.subjects, data.subjects) >= 70
+  ).length;
   const passRate = passRateRows.length > 0 ? Math.round((passCount / passRateRows.length) * 100) : 0;
 
   const studentCount = data.markSheet.length;
@@ -714,9 +719,9 @@ export function createMarkSheetHTML(
 
     <section class="summary">
       <article class="card">
-        <p class="card__label">Pass Rate</p>
+        <p class="card__label">Students scoring 70% and above</p>
         <p class="card__value">${passRate}%</p>
-        <p class="card__sub">Students scoring 70% and above</p>
+        <p class="card__sub">Core average (Maths, English, Science) ≥ 70%</p>
       </article>
       <article class="card">
         <span class="card__icon" aria-hidden="true">👥</span>

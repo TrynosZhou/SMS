@@ -1620,7 +1620,25 @@ export const logout = async (req: Request, res: Response) => {
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const authReq = req as any as { user?: any };
-    const user = authReq.user;
+    let user = authReq.user;
+    // The /auth/logout route has no auth middleware, so resolve the user from
+    // the bearer token (or the ?token= query param used by the browser beacon).
+    if (!user) {
+      const bearerToken =
+        (req.headers.authorization?.split(' ')[1] as string) ||
+        (req.query?.token as string) ||
+        (req.body?.token as string);
+      if (bearerToken && process.env.JWT_SECRET) {
+        try {
+          const decoded = jwt.verify(bearerToken, process.env.JWT_SECRET) as { userId: string };
+          if (decoded?.userId) {
+            user = await AppDataSource.getRepository(User).findOne({ where: { id: decoded.userId } });
+          }
+        } catch {
+          // Token invalid/expired — still return success to the client.
+        }
+      }
+    }
     if (!user) return res.json({ message: 'Logged out successfully' });
     const { UserSessionLog } = require('../entities/UserSessionLog');
     const repo = AppDataSource.getRepository(UserSessionLog);
