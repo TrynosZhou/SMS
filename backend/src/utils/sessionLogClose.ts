@@ -1,4 +1,4 @@
-import { IsNull, LessThan } from 'typeorm';
+import { IsNull } from 'typeorm';
 import { AppDataSource } from '../config/database';
 import { UserSessionLog } from '../entities/UserSessionLog';
 
@@ -15,8 +15,10 @@ function durationSeconds(from: Date | string, to: Date): number {
  * `{ logoutAt: null }` is NOT treated as `IS NULL` by TypeORM.
  */
 export async function closeOpenSessionsForUser(userId: string, sessionId?: string | null): Promise<number> {
+  // Close this user's stale leftovers in one statement, then only the few live rows remain.
+  await closeStaleSessions(userId, true);
   const repo = AppDataSource.getRepository(UserSessionLog);
-  const open = await repo.find({ where: { userId, logoutAt: IsNull() }, order: { loginAt: 'DESC' } });
+  const open = await repo.find({ where: { userId, logoutAt: IsNull() }, order: { loginAt: 'DESC' }, take: 50 });
   if (!open.length) return 0;
   const now = new Date();
   for (const s of open) {
@@ -44,19 +46,35 @@ export async function closeSessionAtLastActivity(s: UserSessionLog): Promise<voi
   await repo.save(s);
 }
 
-/** Close sessions that stopped sending heartbeats; logout time = last activity. */
-export async function closeStaleSessions(): Promise<void> {
+let lastSweepAt = 0;
+const SWEEP_MIN_INTERVAL_MS = 60 * 1000;
+
+/**
+ * Close sessions that stopped sending activity; logout time = last activity.
+ * Runs as ONE set-based UPDATE (never loads rows into memory) and at most once a minute,
+ * so it is safe even when thousands of old open rows exist.
+ */
+export async function closeStaleSessions(userId?: string, force = false): Promise<void> {
   try {
-    const repo = AppDataSource.getRepository(UserSessionLog);
+    if (!force && !userId && Date.now() - lastSweepAt < SWEEP_MIN_INTERVAL_MS) return;
+    if (!userId) lastSweepAt = Date.now();
+    const table = AppDataSource.getMetadata(UserSessionLog).tableName;
     const cutoff = new Date(Date.now() - STALE_SESSION_MS);
-    const stale = await repo.find({ where: { logoutAt: IsNull(), lastActivityAt: LessThan(cutoff) } });
-    if (!stale.length) return;
-    for (const s of stale) {
-      const end = s.lastActivityAt ? new Date(s.lastActivityAt) : new Date(s.loginAt);
-      s.logoutAt = end;
-      s.timeSpentSeconds = durationSeconds(s.loginAt, end);
+    const params: any[] = [cutoff];
+    let userClause = '';
+    if (userId) {
+      params.push(userId);
+      userClause = ' AND "userId" = $2';
     }
-    await repo.save(stale);
+    await AppDataSource.query(
+      `UPDATE "${table}"
+         SET "logoutAt" = COALESCE("lastActivityAt", "loginAt"),
+             "timeSpentSeconds" = GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE("lastActivityAt", "loginAt") - "loginAt"))))::int,
+             "updatedAt" = NOW()
+       WHERE "logoutAt" IS NULL
+         AND COALESCE("lastActivityAt", "loginAt") < $1${userClause}`,
+      params
+    );
   } catch (e: any) {
     console.warn('[UserSessionLog] closeStaleSessions failed:', e?.message || e);
   }
