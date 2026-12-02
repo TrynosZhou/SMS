@@ -22,6 +22,7 @@ import { ParentStudent } from '../entities/ParentStudent';
 import { User, UserRole } from '../entities/User';
 import { AuthRequest } from '../middleware/auth';
 import { findActiveInvoiceForStudentTerm } from '../utils/invoiceTermGuard';
+import { sendTestEmail } from '../utils/mailer';
 
 const DEFAULT_MODULE_ACCESS: Settings['moduleAccess'] = {
   universalTeacher: {
@@ -200,6 +201,16 @@ export const getPublicBranding = async (_req: Request, res: Response) => {
   }
 };
 
+/** Never send the SMTP password to the browser; expose only whether one is saved. */
+function maskEmailSettings<T>(payload: T): T {
+  const target: any = payload;
+  const es = target?.emailSettings;
+  if (es && typeof es === 'object') {
+    target.emailSettings = { ...es, smtpPassword: '', smtpPasswordSet: !!es.smtpPassword };
+  }
+  return payload;
+}
+
 export const getSettings = async (req: AuthRequest, res: Response) => {
   try {
     if (!AppDataSource.isInitialized) {
@@ -303,7 +314,7 @@ export const getSettings = async (req: AuthRequest, res: Response) => {
     }
 
     // Include school name from settings if available
-    const responsePayload: any = { ...settings };
+    const responsePayload: any = maskEmailSettings({ ...settings });
     responsePayload.moduleAccess = ensureModuleAccessDefaults(settings?.moduleAccess);
 
     try {
@@ -607,7 +618,11 @@ export const updateSettings = async (req: AuthRequest, res: Response) => {
             ? Number(portRaw)
             : (prev.smtpPort ?? 587),
         smtpUsername: es?.smtpUsername !== undefined ? String(es.smtpUsername ?? '').trim() : (prev.smtpUsername ?? ''),
-        smtpPassword: es?.smtpPassword !== undefined ? String(es.smtpPassword ?? '') : (prev.smtpPassword ?? ''),
+        // Blank means "keep the saved password" (the browser never receives it back).
+        smtpPassword:
+          es?.smtpPassword !== undefined && String(es.smtpPassword) !== ''
+            ? String(es.smtpPassword)
+            : (prev.smtpPassword ?? ''),
         fromName: es?.fromName !== undefined ? String(es.fromName ?? '').trim() : (prev.fromName ?? ''),
         fromAddress: es?.fromAddress !== undefined ? String(es.fromAddress ?? '').trim() : (prev.fromAddress ?? '')
       };
@@ -695,7 +710,7 @@ export const updateSettings = async (req: AuthRequest, res: Response) => {
     settings.updatedAt = new Date();
     await settingsRepository.save(settings);
 
-    const responseSettings = { ...settings };
+    const responseSettings = maskEmailSettings({ ...settings });
 
     res.json({ 
       message: 'Settings updated successfully', 
@@ -1261,3 +1276,20 @@ export const resetSystemData = async (req: AuthRequest, res: Response) => {
   }
 };
 
+/** POST /settings/test-email — sends a test message using the form values (blank password = saved one). */
+export const sendSettingsTestEmail = async (req: AuthRequest, res: Response) => {
+  try {
+    const to = String(req.body?.to || req.user?.email || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      return res.status(400).json({ ok: false, message: 'Enter a valid email address to send the test to.' });
+    }
+    const result = await sendTestEmail(to, req.body?.emailSettings);
+    if (!result.ok) {
+      return res.status(400).json({ ok: false, message: result.error || 'The test email could not be sent.' });
+    }
+    res.json({ ok: true, message: `Test email sent to ${to}. Check that inbox (and spam).` });
+  } catch (error: any) {
+    console.error('Error sending test email:', error);
+    res.status(500).json({ ok: false, message: error?.message || 'Server error' });
+  }
+};

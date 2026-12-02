@@ -24,7 +24,7 @@ const COLUMNS: { key: string; label: string; width: number }[] = [
   { key: 'children', label: 'Linked children', width: 130 },
   { key: 'date', label: 'Date', width: 62 },
   { key: 'entry', label: 'Time of entry', width: 62 },
-  { key: 'minutes', label: 'Minutes', width: 48 },
+  { key: 'seconds', label: 'Seconds', width: 48 },
   { key: 'status', label: 'Status', width: 48 },
   { key: 'modules', label: 'Modules', width: 100 },
   { key: 'ip', label: 'IP', width: 70 },
@@ -57,9 +57,21 @@ function formatDateTime(value: Date | string | null | undefined): string {
   });
 }
 
-function formatMinutes(seconds: number | null | undefined): string {
-  const minutes = Math.max(0, Math.round(Number(seconds || 0) / 60));
-  return `${minutes} min`;
+function computeDurationSeconds(row: UserSessionLog): number {
+  const login = row.loginAt ? (row.loginAt instanceof Date ? row.loginAt.getTime() : new Date(row.loginAt).getTime()) : null;
+  if (!login) {
+    return Math.max(0, Math.floor(Number(row.timeSpentSeconds || 0)));
+  }
+  const endRaw = row.logoutAt ?? row.lastActivityAt;
+  const end = endRaw ? (endRaw instanceof Date ? endRaw.getTime() : new Date(endRaw).getTime()) : Date.now();
+  const diff = Math.floor((end - login) / 1000);
+  if (diff >= 0) return diff;
+  return Math.max(0, Math.floor(Number(row.timeSpentSeconds || 0)));
+}
+
+function formatSeconds(seconds: number | null | undefined): string {
+  const total = Math.max(0, Math.floor(Number(seconds || 0)));
+  return `${total} sec`;
 }
 
 function formatDateOnly(value: Date | string | null | undefined): string {
@@ -102,8 +114,8 @@ function cellValue(row: UserSessionLog, key: string): string {
       return formatDateOnly(row.loginAt);
     case 'entry':
       return formatTimeOnly(row.loginAt);
-    case 'minutes':
-      return formatMinutes(row.timeSpentSeconds);
+    case 'seconds':
+      return formatSeconds(computeDurationSeconds(row));
     case 'status':
       return row.logoutAt ? 'Logged out' : 'Active';
     case 'login':

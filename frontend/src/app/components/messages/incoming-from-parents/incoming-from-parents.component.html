@@ -43,6 +43,13 @@
       <a routerLink="/messages/inbox" *ngIf="!isAccountant()">Accountant inbox</a>
     </nav>
 
+    <div class="mi-box-switch" *ngIf="canSwitchBox" role="group" aria-label="Choose inbox">
+      <span class="mi-box-switch__label">Inbox</span>
+      <button type="button" class="mi-chip" [class.mi-chip--active]="roleBox === 'admin'" (click)="setBox('admin')">Administration</button>
+      <button type="button" class="mi-chip" [class.mi-chip--active]="roleBox === 'accountant'" (click)="setBox('accountant')">Accountant</button>
+      <button type="button" class="mi-chip" [class.mi-chip--active]="roleBox === 'all'" (click)="setBox('all')">All inboxes</button>
+    </div>
+
     <div class="mi-hero-stats" *ngIf="!loading">
       <article class="mi-stat">
         <span class="mi-stat__value">{{ messages.length }}</span>
@@ -78,7 +85,7 @@
     </div>
   </header>
 
-  <section class="mi-bulk-bar" *ngIf="selectedIds.size > 0">
+  <section class="mi-bulk-bar" *ngIf="selectedIds.size > 0 && !selected">
     <span class="mi-bulk-bar__info"><strong>{{ selectedIds.size }}</strong> selected</span>
     <div class="mi-bulk-bar__actions">
       <button type="button" class="mi-btn mi-btn--outline mi-btn--sm" (click)="bulkMarkRead()">Mark read</button>
@@ -88,7 +95,7 @@
     </div>
   </section>
 
-  <section class="mi-panel mi-panel--filters">
+  <section class="mi-panel mi-panel--filters" *ngIf="!selected">
     <div class="mi-panel__head mi-panel__head--row">
       <div>
         <h2 class="mi-panel__title">Filters &amp; search</h2>
@@ -156,14 +163,35 @@
     </div>
   </section>
 
-  <div class="mi-main">
-    <section class="mi-panel mi-panel--list">
-      <div class="mi-list-head">
-        <label class="mi-select-all">
-          <input type="checkbox" [checked]="isAllPageSelected()" (change)="toggleSelectAllPage()" />
-          <span>Select all</span>
+  <div class="mi-main" [class.mi-main--reading]="!!selected">
+    <section class="mi-panel mi-panel--list mi-gm" *ngIf="!selected">
+      <div class="mi-gm-toolbar">
+        <label class="mi-gm-check" title="Select all on this page">
+          <input type="checkbox" [checked]="isAllPageSelected()" (change)="toggleSelectAllPage()" aria-label="Select all on this page" />
         </label>
-        <span class="mi-list-count">{{ filtered.length }} messages</span>
+        <button type="button" class="mi-gm-iconbtn" (click)="load()" [disabled]="loading" title="Refresh" aria-label="Refresh">
+          <span [class.spinning]="loading">↻</span>
+        </button>
+        <button type="button" class="mi-gm-iconbtn" (click)="exportCSV()" [disabled]="filtered.length === 0" title="Export CSV" aria-label="Export CSV">⋮</button>
+        <span class="mi-gm-toolbar__spacer"></span>
+        <button type="button" class="mi-gm-linkbtn" (click)="showTemplateManager = true">Templates</button>
+      </div>
+
+      <div class="mi-gm-section">
+        <button type="button" class="mi-gm-caret" (click)="listCollapsed = !listCollapsed" [attr.aria-expanded]="!listCollapsed" aria-label="Toggle inbox list">
+          {{ listCollapsed ? '▸' : '▾' }}
+        </button>
+        <span class="mi-gm-section__title">{{ sectionTitle() }}</span>
+        <span class="mi-gm-section__badge" *ngIf="unreadCount() > 0">{{ unreadCount() }} unread</span>
+        <span class="mi-gm-spacer"></span>
+        <span class="mi-gm-range">{{ rangeLabel() }}</span>
+        <button type="button" class="mi-gm-iconbtn" (click)="prevPage()" [disabled]="currentPage === 1" aria-label="Previous page">‹</button>
+        <button type="button" class="mi-gm-iconbtn" (click)="nextPage()" [disabled]="currentPage >= totalPages()" aria-label="Next page">›</button>
+      </div>
+
+      <div class="mi-filter-banner" *ngIf="!loading && hasHidingFilters()" role="status">
+        <span>Filters are hiding some messages: showing {{ filtered.length }} of {{ messages.length }}.</span>
+        <button type="button" class="mi-btn mi-btn--ghost mi-btn--sm" (click)="clearFilters()">Show all</button>
       </div>
 
       <div class="mi-loading" *ngIf="loading">
@@ -177,55 +205,57 @@
         <button type="button" class="mi-btn mi-btn--outline" (click)="clearFilters()" *ngIf="hasActiveFilters()">Clear filters</button>
       </div>
 
-      <div class="mi-message-list" *ngIf="paged.length > 0">
-        <article
+      <div class="mi-gm-rows" *ngIf="!listCollapsed && paged.length > 0">
+        <div
           *ngFor="let m of paged"
-          class="mi-message-item"
-          [class.mi-message-item--unread]="!m.isRead"
-          [class.mi-message-item--selected]="selected?.id === m.id"
-          [class.mi-message-item--pinned]="isPinned(m)">
-          <label class="mi-item-check" (click)="$event.stopPropagation()">
-            <input type="checkbox" [checked]="isSelected(m.id)" (change)="toggleId(m.id)" />
+          class="mi-gm-row"
+          [class.mi-gm-row--unread]="!m.isRead"
+          [class.mi-gm-row--selected]="selected?.id === m.id"
+          [class.mi-gm-row--pinned]="isPinned(m)">
+          <label class="mi-gm-check" (click)="$event.stopPropagation()">
+            <input type="checkbox" [checked]="isSelected(m.id)" (change)="toggleId(m.id)" aria-label="Select message" />
           </label>
-          <div class="mi-item-body" (click)="open(m)">
-            <span class="mi-item-avatar">{{ getInitial(m) }}</span>
-            <div class="mi-item-details">
-              <div class="mi-item-top">
-                <span class="mi-item-sender">{{ m.parentName || m.senderName || 'Unknown' }}</span>
-                <span class="mi-item-time">{{ timeAgo(m.createdAt) }}</span>
-              </div>
-              <div class="mi-item-subject">
-                <span *ngIf="isPinned(m)" class="mi-pin-icon" aria-hidden="true">★</span>
-                {{ m.subject || '(No subject)' }}
-              </div>
-              <div class="mi-item-preview">{{ getPreview(m.message) || '—' }}</div>
-            </div>
-            <span class="mi-unread-dot" *ngIf="!m.isRead" aria-hidden="true"></span>
-          </div>
-          <button type="button" class="mi-btn mi-btn--ghost mi-btn--sm" (click)="togglePin(m); $event.stopPropagation()" [title]="isPinned(m) ? 'Unpin' : 'Pin'">
-            {{ isPinned(m) ? 'Unpin' : 'Pin' }}
-          </button>
           <button
             type="button"
-            class="mi-btn mi-btn--ghost mi-btn--sm"
-            (click)="deleteMessage(m, $event)"
-            [disabled]="deletingId === m.id || bulkDeleting"
-            title="Delete permanently"
-            aria-label="Delete message permanently">
-            Delete
-          </button>
-        </article>
+            class="mi-gm-star"
+            [class.mi-gm-star--on]="isPinned(m)"
+            (click)="togglePin(m); $event.stopPropagation()"
+            [attr.aria-label]="isPinned(m) ? 'Unpin' : 'Pin'"
+            [title]="isPinned(m) ? 'Unpin' : 'Pin'">★</button>
+          <span class="mi-gm-importance" *ngIf="roleBox === 'all'" [title]="recipientBoxLabel(m)">{{ recipientBoxLabel(m) === 'Accountant' ? 'A' : 'Ad' }}</span>
+
+          <div class="mi-gm-main" (click)="open(m)">
+            <span class="mi-gm-sender">{{ m.parentName || m.senderName || 'Unknown' }}</span>
+            <div class="mi-gm-subject-line">
+              <span class="mi-gm-subject">{{ m.subject || '(No subject)' }}</span>
+              <span class="mi-gm-snippet"> - {{ getPreview(m.message) || '' }}</span>
+            </div>
+            <div class="mi-gm-attachments" *ngIf="m.attachments?.length">
+              <span class="mi-gm-chip" *ngFor="let a of m.attachments">
+                <span class="mi-gm-chip__type">{{ attachmentType(a) }}</span>
+                <span class="mi-gm-chip__name">{{ attachmentName(a) }}</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="mi-gm-meta">
+            <span class="mi-gm-time">{{ timeAgo(m.createdAt) }}</span>
+            <button
+              type="button"
+              class="mi-gm-trash"
+              (click)="deleteMessage(m, $event)"
+              [disabled]="deletingId === m.id || bulkDeleting"
+              title="Delete permanently"
+              aria-label="Delete message permanently">🗑</button>
+          </div>
+        </div>
       </div>
 
-      <div class="mi-pagination" *ngIf="totalPages() > 1">
+      <div class="mi-gm-foot" *ngIf="totalPages() > 1">
+        <span class="mi-gm-range">{{ rangeLabel() }}</span>
         <button type="button" class="mi-btn mi-btn--outline mi-btn--sm" (click)="prevPage()" [disabled]="currentPage === 1">Prev</button>
         <span class="mi-page-info">Page {{ currentPage }} of {{ totalPages() }}</span>
         <button type="button" class="mi-btn mi-btn--outline mi-btn--sm" (click)="nextPage()" [disabled]="currentPage === totalPages()">Next</button>
-      </div>
-
-      <div class="mi-list-foot">
-        <button type="button" class="mi-btn mi-btn--outline mi-btn--sm" (click)="exportCSV()" [disabled]="filtered.length === 0">Export CSV</button>
-        <button type="button" class="mi-btn mi-btn--ghost mi-btn--sm" (click)="showTemplateManager = true">Templates</button>
       </div>
     </section>
 
@@ -253,7 +283,7 @@
       </div>
 
       <div class="mi-detail-head">
-        <button type="button" class="mi-btn mi-btn--ghost mi-btn--sm mi-back-btn" (click)="selected = null" title="Back to list">Back</button>
+        <button type="button" class="mi-btn mi-btn--ghost mi-btn--sm mi-back-btn" (click)="backToList()" title="Back to list">Back</button>
         <div class="mi-detail-actions">
           <button type="button" class="mi-btn mi-btn--ghost mi-btn--sm" (click)="togglePin(selected)" [title]="isPinned(selected) ? 'Unpin' : 'Pin'">
             {{ isPinned(selected) ? 'Unpin' : 'Pin' }}
@@ -283,17 +313,12 @@
               <span class="mi-sender-date">{{ formatDate(selected.createdAt) }}</span>
             </div>
           </div>
+          <span class="mi-box-tag" *ngIf="roleBox === 'all'">{{ recipientBoxLabel(selected) }} inbox</span>
           <span class="mi-status-pill" [class.mi-status-pill--read]="selected.isRead">
             {{ selected.isRead ? 'Read' : 'Unread' }}
           </span>
         </div>
         <div class="mi-detail-message">{{ selected.message }}</div>
-        <div class="mi-attachments" *ngIf="selected.attachments?.length">
-          <h4>Attachments</h4>
-          <div class="mi-attachment-list">
-            <a *ngFor="let a of selected.attachments" [href]="a" target="_blank" class="mi-attachment-link">Download</a>
-          </div>
-        </div>
       </div>
 
       <div class="mi-detail-foot">
@@ -307,9 +332,87 @@
           [disabled]="deletingId === selected.id || bulkDeleting">
           Delete permanently
         </button>
-        <button type="button" class="mi-btn mi-btn--primary" (click)="toggleReply()">
+        <button type="button" class="mi-btn mi-btn--primary" *ngIf="selected.parentId" (click)="toggleReply()">
           {{ replying ? 'Cancel reply' : 'Reply' }}
         </button>
+        <button type="button" class="mi-btn mi-btn--outline" (click)="toggleForward()">
+          {{ forwarding ? 'Cancel forward' : 'Forward' }}
+        </button>
+      </div>
+
+      <div class="mi-reply-panel mi-forward-panel" *ngIf="forwarding">
+        <h3 class="mi-reply-title">Forward message</h3>
+        <div class="mi-reply-form">
+          <div class="mi-field">
+            <label>Forward to</label>
+            <div class="mi-chips">
+              <button type="button" class="mi-chip" [class.mi-chip--active]="forwardTarget === 'staff'" (click)="setForwardTarget('staff')">Staff inbox</button>
+              <button type="button" class="mi-chip" [class.mi-chip--active]="forwardTarget === 'parent'" (click)="setForwardTarget('parent')">A parent</button>
+            </div>
+          </div>
+
+          <div class="mi-field" *ngIf="forwardTarget === 'staff'">
+            <label>Inbox</label>
+            <select class="mi-select" [(ngModel)]="forwardStaffBox">
+              <option value="admin" [disabled]="isSameBox('admin')">Administration (Administrator, Headmaster, Deputy Headmaster)</option>
+              <option value="accountant" [disabled]="isSameBox('accountant')">Accountant</option>
+            </select>
+          </div>
+
+          <div class="mi-field" *ngIf="forwardTarget === 'parent'">
+            <label>Parent</label>
+            <input type="search" class="mi-input" [(ngModel)]="parentSearch" placeholder="Search parents by name, email or phone…" />
+            <p class="mi-forward-hint" *ngIf="parentsLoading">Loading parents…</p>
+            <select
+              class="mi-select mi-forward-parent-list"
+              size="6"
+              [ngModel]="forwardParentId"
+              (ngModelChange)="onForwardParentChange($event)"
+              (change)="onForwardParentChange($any($event.target).value)"
+              *ngIf="!parentsLoading">
+              <option *ngFor="let p of filteredParentRecipients()" [value]="p.id">
+                {{ p.firstName }} {{ p.lastName }}{{ p.email ? ' · ' + p.email : (p.phoneNumber ? ' · ' + p.phoneNumber : '') }}
+              </option>
+            </select>
+            <p class="mi-forward-hint" *ngIf="!parentsLoading && filteredParentRecipients().length === 0">No parents match your search.</p>
+          </div>
+
+          <div class="mi-field" *ngIf="forwardTarget === 'parent'">
+            <label>To (email)</label>
+            <input
+              type="email"
+              class="mi-input mi-forward-email"
+              [value]="forwardEmail"
+              readonly
+              placeholder="Select a parent to fill in their email address" />
+            <label class="mi-forward-attach">
+              <input type="checkbox" [(ngModel)]="forwardSendEmail" [disabled]="!forwardEmail" />
+              <span>Also send by email to this address</span>
+            </label>
+            <p class="mi-forward-hint" *ngIf="forwardParentId && !forwardEmail">
+              This parent has no email address on file, so the message will be delivered to their portal inbox only.
+            </p>
+          </div>
+
+          <div class="mi-field">
+            <label>Note (optional)</label>
+            <textarea class="mi-textarea" rows="3" [(ngModel)]="forwardNote" placeholder="Add a note above the forwarded message…"></textarea>
+          </div>
+
+          <label class="mi-forward-attach" *ngIf="selected.attachments?.length">
+            <input type="checkbox" [(ngModel)]="forwardIncludeAttachments" />
+            <span>Include attachments ({{ selected.attachments.length }})</span>
+          </label>
+
+          <p class="mi-forward-hint" *ngIf="forwardTarget === 'parent'">The original message and the sender's name will be included in what the parent receives.</p>
+
+          <div class="mi-reply-actions">
+            <button type="button" class="mi-btn mi-btn--ghost" (click)="toggleForward()">Cancel</button>
+            <button type="button" class="mi-btn mi-btn--primary" [disabled]="!canSendForward() || sendingForward" (click)="sendForward()">
+              {{ sendingForward ? 'Forwarding…' : 'Forward' }}
+            </button>
+          </div>
+        </div>
       </div>
 
       <div class="mi-reply-panel" *ngIf="replying">
@@ -351,10 +454,6 @@
       </div>
     </section>
 
-    <section class="mi-panel mi-panel--empty" *ngIf="!selected">
-      <h3>Select a message</h3>
-      <p>Choose a message from the list to read and reply.</p>
-    </section>
   </div>
 
   <div class="mi-modal-backdrop" *ngIf="showTemplateManager" (click)="showTemplateManager = false"></div>

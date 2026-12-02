@@ -264,6 +264,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
   };
 
   loading = false;
+  emailTestTo = '';
+  emailTesting = false;
+  emailTestResult: { ok: boolean; message: string } | null = null;
   savingNotifications = false;
   savingSecurity = false;
   /** Comma-separated admin WhatsApp numbers (UI binding for notificationSettings.whatsapp.adminPhones) */
@@ -1365,6 +1368,47 @@ export class SettingsComponent implements OnInit, OnDestroy {
     if (s.enableTwoFactorAuth === undefined) {
       s.enableTwoFactorAuth = defaults.enableTwoFactorAuth;
     }
+  }
+
+  /** Sends a test email with the values currently in the form (blank password = saved one). */
+  sendEmailTest(): void {
+    if (this.emailTesting) {
+      return;
+    }
+    this.emailTesting = true;
+    this.emailTestResult = null;
+    const es = this.settings?.emailSettings || {};
+    this.settingsService
+      .sendTestEmail({
+        to: (this.emailTestTo || '').trim() || undefined,
+        emailSettings: {
+          smtpHost: es.smtpHost,
+          smtpPort: es.smtpPort,
+          smtpUsername: es.smtpUsername,
+          smtpPassword: es.smtpPassword,
+          fromName: es.fromName,
+          fromAddress: es.fromAddress
+        }
+      })
+      .subscribe({
+        next: (res) => {
+          this.emailTesting = false;
+          this.emailTestResult = { ok: true, message: res?.message || 'Test email sent.' };
+          this.cdr.markForCheck();
+        },
+        error: (err: any) => {
+          this.emailTesting = false;
+          this.emailTestResult = {
+            ok: false,
+            message:
+              err?.error?.message ||
+              (err?.status === 404
+                ? 'The server does not have the test-email endpoint yet. Restart or redeploy the backend.'
+                : 'Could not send the test email.')
+          };
+          this.cdr.markForCheck();
+        }
+      });
   }
 
   private ensureEmailSettings(): void {

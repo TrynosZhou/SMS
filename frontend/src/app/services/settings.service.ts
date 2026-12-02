@@ -96,6 +96,11 @@ export class SettingsService {
     );
   }
 
+  /** Sends a test email using the given (possibly unsaved) email settings; blank password = saved one. */
+  sendTestEmail(payload: { to?: string; emailSettings?: any }): Observable<{ ok: boolean; message: string }> {
+    return this.http.post<{ ok: boolean; message: string }>(`${this.apiUrl}/settings/test-email`, payload);
+  }
+
   updateSettings(settings: any): Observable<any> {
     console.log('[SettingsService] Updating settings, API URL:', `${this.apiUrl}/settings`);
     return this.http.put(`${this.apiUrl}/settings`, settings).pipe(

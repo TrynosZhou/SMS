@@ -18,6 +18,7 @@ import {
   deleteParentInboxMessage,
   deleteIncomingMessage,
   replyToIncomingMessage,
+  forwardIncomingMessage,
   sendMessageToSpecificParents,
   getDraftMessages,
   resendDraftMessage,
@@ -93,6 +94,7 @@ router.post('/incoming/:id/read', markIncomingRead);
 router.post('/incoming/:id/unread', markIncomingUnread);
 router.delete('/incoming/:id', deleteIncomingMessage);
 router.post('/incoming/:id/reply', optionalMultipartArray('attachments', 5), replyToIncomingMessage);
+router.post('/incoming/:id/forward', forwardIncomingMessage);
 router.get('/drafts', getDraftMessages);
 router.post('/drafts/:id/resend', resendDraftMessage);
 

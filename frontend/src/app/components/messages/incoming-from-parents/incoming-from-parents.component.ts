@@ -7,6 +7,12 @@ import { MessageService } from '../../../services/message.service';
 import { AuthService } from '../../../services/auth.service';
 import { IncomingMessageNotificationService } from '../../../services/incoming-message-notification.service';
 
+/** Which staff inbox the page is showing. 'all' combines Administration and Accountant. */
+export type IncomingBox = 'admin' | 'accountant' | 'all';
+
+/** Roles that may open the other inboxes (matches backend leadership/admin access). */
+const SWITCHABLE_BOX_ROLES = ['superadmin', 'director', 'admin', 'headmaster', 'deputy_headmaster'];
+
 @Component({
   standalone: false,  selector: 'app-incoming-from-parents',
 templateUrl: './incoming-from-parents.component.html',
@@ -25,7 +31,9 @@ export class IncomingFromParentsComponent implements OnInit, OnDestroy {
   deletingId: string | null = null;
   bulkDeleting = false;
   query = '';
-  roleBox: 'admin' | 'accountant' = 'admin';
+  roleBox: IncomingBox = 'admin';
+  canSwitchBox = false;
+  private boxStorageKey = 'incomingBox';
   replying = false;
   replySubject = '';
   replyBody = '';
@@ -42,6 +50,21 @@ export class IncomingFromParentsComponent implements OnInit, OnDestroy {
   dateStart: string = '';
   dateEnd: string = '';
   showFilters = false;
+  listCollapsed = false;
+  forwarding = false;
+  forwardTarget: 'staff' | 'parent' = 'staff';
+  forwardStaffBox: 'admin' | 'accountant' = 'accountant';
+  forwardParentId = '';
+  /** Email of the chosen parent; filled the moment a parent is picked. */
+  forwardEmail = '';
+  forwardNote = '';
+  forwardIncludeAttachments = true;
+  forwardSendEmail = true;
+  sendingForward = false;
+  parentSearch = '';
+  parentRecipients: Array<{ id: string; firstName: string; lastName: string; email?: string | null; phoneNumber?: string | null }> = [];
+  parentsLoading = false;
+  private parentsLoaded = false;
   private storageKey = 'incomingFilters';
   replyTemplates: { name: string; subject: string; body: string }[] = [
     { name: 'Acknowledgement', subject: 'Re: Your message', body: 'Dear Parent,\n\nThank you for reaching out. We acknowledge receipt of your message and will respond shortly.\n\nRegards.' },
@@ -67,12 +90,65 @@ export class IncomingFromParentsComponent implements OnInit, OnDestroy {
   ) {
     const role = (this.authService.getEffectiveRole() || '').toLowerCase();
     this.roleBox = role === 'accountant' ? 'accountant' as const : 'admin';
+    this.canSwitchBox = SWITCHABLE_BOX_ROLES.includes(role);
+    if (this.canSwitchBox) {
+      const saved = localStorage.getItem(this.boxStorageKey);
+      if (saved === 'admin' || saved === 'accountant' || saved === 'all') {
+        this.roleBox = saved;
+      }
+    }
+  }
+
+  /** Switch between Administration / Accountant / All inboxes (leadership only). */
+  setBox(box: IncomingBox): void {
+    if (!this.canSwitchBox || box === this.roleBox) {
+      return;
+    }
+    this.roleBox = box;
+    try {
+      localStorage.setItem(this.boxStorageKey, box);
+    } catch {}
+    this.selected = null;
+    this.replying = false;
+    this.detailConfirmation = null;
+    this.selectedIds.clear();
+    this.currentPage = 1;
+    this.load();
+  }
+
+  boxLabel(box: IncomingBox = this.roleBox): string {
+    if (box === 'accountant') return 'Accountant';
+    if (box === 'all') return 'All inboxes';
+    return 'Administration';
+  }
+
+  recipientBoxLabel(m: any): string {
+    return m?.recipientBox === 'accountant' ? 'Accountant' : 'Administration';
+  }
+
+  /** Box whose unread count drives the navigation badge. */
+  private notificationBox(): 'admin' | 'accountant' {
+    return this.isAccountant() ? 'accountant' : 'admin';
+  }
+
+  /** True when a saved filter is currently hiding some messages from the list. */
+  hasHidingFilters(): boolean {
+    return !!(
+      this.query.trim() ||
+      this.filterMode !== 'all' ||
+      this.senderFilter ||
+      this.dateStart ||
+      this.dateEnd ||
+      this.pinnedOnly
+    );
   }
 
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
     if (this.showTemplateManager) {
       this.showTemplateManager = false;
+    } else if (this.forwarding) {
+      this.forwarding = false;
     } else if (this.replying) {
       this.replying = false;
     }
@@ -273,7 +349,11 @@ export class IncomingFromParentsComponent implements OnInit, OnDestroy {
             new Set(this.messages.map(m => (m.senderName || m.parentName || '').trim()).filter(Boolean))
           );
           this.applyFilterAndPaginate();
-          this.incomingMessageNotifications.setCount(this.messages.filter((m) => !m.isRead).length);
+          if (this.roleBox === this.notificationBox()) {
+            this.incomingMessageNotifications.setCount(this.unreadCount());
+          } else {
+            this.incomingMessageNotifications.refresh().subscribe();
+          }
           this.selectMessageFromRoute();
           this.applyRouteConfirmation();
         },
@@ -296,9 +376,10 @@ export class IncomingFromParentsComponent implements OnInit, OnDestroy {
 
   applyFilterAndPaginate(): void {
     const q = (this.query || '').toLowerCase();
-    const start = this.dateStart ? new Date(this.dateStart).getTime() : 0;
-    const end = this.dateEnd ? new Date(this.dateEnd).getTime() : Number.MAX_SAFE_INTEGER;
-    const sender = (this.senderFilter || '').toLowerCase();
+    // Date inputs are local calendar days: start of the first day through the end of the last day.
+    const start = this.dateStart ? new Date(`${this.dateStart}T00:00:00`).getTime() : 0;
+    const end = this.dateEnd ? new Date(`${this.dateEnd}T23:59:59.999`).getTime() : Number.MAX_SAFE_INTEGER;
+    const sender = (this.senderFilter || '').trim().toLowerCase();
     let arr = this.messages.slice();
     
     if (this.filterMode === 'unread') arr = arr.filter(m => !m.isRead);
@@ -314,7 +395,7 @@ export class IncomingFromParentsComponent implements OnInit, OnDestroy {
     }
     
     if (sender) {
-      arr = arr.filter(m => ((m.senderName || m.parentName || '').toLowerCase()) === sender);
+      arr = arr.filter(m => ((m.senderName || m.parentName || '').trim().toLowerCase()) === sender);
     }
     
     arr = arr.filter(m => {
@@ -385,6 +466,7 @@ export class IncomingFromParentsComponent implements OnInit, OnDestroy {
     }
     this.selected = msg;
     this.replying = false;
+    this.forwarding = false;
     this.replySubject = `Re: ${msg.subject || ''}`.trim();
     this.replyBody = '';
     this.replyFiles = [];
@@ -398,9 +480,51 @@ export class IncomingFromParentsComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Leave the full-message view and return to the inbox list. */
+  backToList(): void {
+    this.selected = null;
+    this.replying = false;
+    this.forwarding = false;
+    this.detailConfirmation = null;
+    this.router.navigate([], { queryParams: { id: null }, queryParamsHandling: 'merge', replaceUrl: true });
+    this.cdr.markForCheck();
+  }
+
   getInitial(msg: any): string {
     const name = msg?.parentName || msg?.senderName || 'P';
     return name.charAt(0).toUpperCase();
+  }
+
+  /** Section heading above the list, named like a mail folder. */
+  sectionTitle(): string {
+    if (this.roleBox === 'all') return 'All inboxes';
+    return this.roleBox === 'accountant' ? 'Accountant inbox' : 'Inbox';
+  }
+
+  /** "1–10 of 42" style range for the current page. */
+  rangeLabel(): string {
+    const total = this.filtered.length;
+    if (total === 0) return '0 of 0';
+    const start = (this.currentPage - 1) * this.pageSize + 1;
+    const end = Math.min(this.currentPage * this.pageSize, total);
+    return `${start}–${end} of ${total}`;
+  }
+
+  /** Display name for an attachment path, without the server's timestamp prefix. */
+  attachmentName(a: any): string {
+    const raw = typeof a === 'string' ? a : (a?.name || a?.url || 'attachment');
+    const base = String(raw).split('/').pop() || 'attachment';
+    return base.replace(/^\d+-\d+-/, '');
+  }
+
+  /** Short type badge for an attachment, e.g. PDF, DOC, IMG. */
+  attachmentType(a: any): string {
+    const ext = this.attachmentName(a).split('.').pop()?.toLowerCase() || '';
+    if (ext === 'pdf') return 'PDF';
+    if (['doc', 'docx'].includes(ext)) return 'DOC';
+    if (['xls', 'xlsx', 'csv'].includes(ext)) return 'XLS';
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) return 'IMG';
+    return 'FILE';
   }
 
   getPreview(message: string): string {
@@ -470,12 +594,145 @@ export class IncomingFromParentsComponent implements OnInit, OnDestroy {
 
   toggleReply(): void {
     this.replying = !this.replying;
+    if (this.replying) {
+      this.forwarding = false;
+    }
     if (this.replying && this.selected) {
       this.replySubject = `Re: ${this.selected.subject || ''}`.trim();
       this.replyBody = '';
       this.replyFiles = [];
       this.selectedReplyTemplate = '';
     }
+  }
+
+  /** True when the open message already sits in the given staff inbox. */
+  isSameBox(box: 'admin' | 'accountant'): boolean {
+    return (this.selected?.recipientBox === 'accountant' ? 'accountant' : 'admin') === box;
+  }
+
+  toggleForward(): void {
+    this.forwarding = !this.forwarding;
+    if (!this.forwarding || !this.selected) {
+      return;
+    }
+    this.replying = false;
+    this.forwardTarget = 'staff';
+    this.forwardStaffBox = this.isSameBox('accountant') ? 'admin' : 'accountant';
+    this.forwardParentId = '';
+    this.forwardEmail = '';
+    this.forwardNote = '';
+    this.forwardIncludeAttachments = true;
+    this.forwardSendEmail = true;
+    this.parentSearch = '';
+  }
+
+  setForwardTarget(target: 'staff' | 'parent'): void {
+    this.forwardTarget = target;
+    this.forwardEmail = target === 'parent' ? this.forwardParentEmail() : '';
+    if (target === 'parent') {
+      this.loadParentRecipients();
+    }
+  }
+
+  private loadParentRecipients(): void {
+    if (this.parentsLoaded || this.parentsLoading) {
+      return;
+    }
+    this.parentsLoading = true;
+    this.messageService
+      .getParentRecipients()
+      .pipe(
+        finalize(() => {
+          this.parentsLoading = false;
+          this.cdr.markForCheck();
+        })
+      )
+      .subscribe({
+        next: (res) => {
+          this.parentRecipients = Array.isArray(res?.parents) ? res.parents : [];
+          this.parentsLoaded = true;
+          this.forwardEmail = this.forwardParentEmail();
+        },
+        error: () => {
+          this.showDetailConfirmation('Parents unavailable', 'Could not load the parent list. Please try again.', 'error');
+        }
+      });
+  }
+
+  /** The parent currently chosen in the forward panel, if any. */
+  selectedForwardParent(): { id: string; firstName: string; lastName: string; email?: string | null; phoneNumber?: string | null } | null {
+    return this.parentRecipients.find((p) => p.id === this.forwardParentId) || null;
+  }
+
+  /** Email address on file for the chosen parent. */
+  forwardParentEmail(): string {
+    return String(this.selectedForwardParent()?.email || '').trim();
+  }
+
+  /** Called when a parent is picked in the list: records the id and fills the email box. */
+  onForwardParentChange(id: string | null | undefined): void {
+    this.forwardParentId = String(id || '');
+    this.forwardEmail = this.forwardParentEmail();
+    this.cdr.markForCheck();
+  }
+
+  filteredParentRecipients(): Array<{ id: string; firstName: string; lastName: string; email?: string | null; phoneNumber?: string | null }> {
+    const q = (this.parentSearch || '').trim().toLowerCase();
+    if (!q) {
+      return this.parentRecipients;
+    }
+    return this.parentRecipients.filter((p) =>
+      `${p.firstName || ''} ${p.lastName || ''} ${p.email || ''} ${p.phoneNumber || ''}`.toLowerCase().includes(q)
+    );
+  }
+
+  canSendForward(): boolean {
+    if (!this.selected) return false;
+    return this.forwardTarget === 'staff'
+      ? !!this.forwardStaffBox && !this.isSameBox(this.forwardStaffBox)
+      : !!this.forwardParentId;
+  }
+
+  sendForward(): void {
+    if (!this.selected || !this.canSendForward() || this.sendingForward) return;
+    this.sendingForward = true;
+    this.detailConfirmation = null;
+    this.cdr.markForCheck();
+    this.messageService
+      .forwardIncoming(
+        this.selected.id,
+        {
+          targetType: this.forwardTarget,
+          staffBox: this.forwardTarget === 'staff' ? this.forwardStaffBox : undefined,
+          parentId: this.forwardTarget === 'parent' ? this.forwardParentId : undefined,
+          note: this.forwardNote.trim() || undefined,
+          includeAttachments: this.selected.attachments?.length ? this.forwardIncludeAttachments : undefined,
+          sendEmail: this.forwardTarget === 'parent' ? this.forwardSendEmail : undefined
+        },
+        this.roleBox
+      )
+      .subscribe({
+        next: (res: any) => {
+          this.sendingForward = false;
+          this.forwarding = false;
+          if (res?.emailError) {
+            this.showDetailConfirmation('Forwarded, email not sent', res?.message || 'The email could not be sent.', 'error');
+          } else {
+            this.showDetailConfirmation('Message forwarded', res?.message || 'Your message was forwarded successfully.', 'success');
+          }
+        },
+        error: (err: any) => {
+          this.sendingForward = false;
+          const routeMissing = err?.status === 404 && err?.error?.message === 'Route not found';
+          this.showDetailConfirmation(
+            'Forward failed',
+            routeMissing
+              ? 'The server does not have the forward endpoint yet. Restart or redeploy the backend with the latest code.'
+              : err?.error?.message || 'Failed to forward the message. Please try again.',
+            'error'
+          );
+        }
+      });
   }
 
   onReplyFilesChange(event: any): void {
@@ -628,7 +885,7 @@ export class IncomingFromParentsComponent implements OnInit, OnDestroy {
 
     this.deletingId = m.id;
     this.error = '';
-    this.messageService.deleteIncomingMessage(m.id).subscribe({
+    this.messageService.deleteIncomingMessage(m.id, this.roleBox).subscribe({
       next: () => {
         this.removeMessageFromState(m.id);
         this.success = 'Message deleted permanently.';
@@ -691,7 +948,7 @@ export class IncomingFromParentsComponent implements OnInit, OnDestroy {
       }
 
       const id = ids[index];
-      this.messageService.deleteIncomingMessage(id).subscribe({
+      this.messageService.deleteIncomingMessage(id, this.roleBox).subscribe({
         next: () => {
           completed++;
           this.removeMessageFromState(id);

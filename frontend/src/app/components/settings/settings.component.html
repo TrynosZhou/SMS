@@ -399,7 +399,7 @@
           </div>
           <div class="outlined-field">
             <label for="smtpPassword">SMTP Password</label>
-            <input id="smtpPassword" type="password" [(ngModel)]="settings.emailSettings.smtpPassword" name="smtpPassword" placeholder="••••••••" autocomplete="current-password" />
+            <input id="smtpPassword" type="password" [(ngModel)]="settings.emailSettings.smtpPassword" name="smtpPassword" [placeholder]="settings.emailSettings.smtpPasswordSet ? 'Saved — leave blank to keep' : '••••••••'" autocomplete="new-password" />
           </div>
         </div>
         <div class="outlined-field-row">
@@ -411,6 +411,28 @@
             <label for="emailFromAddress">From Address</label>
             <input id="emailFromAddress" type="email" [(ngModel)]="settings.emailSettings.fromAddress" name="emailFromAddress" placeholder="noreply@school.com" />
           </div>
+        </div>
+        <p class="tab-panel-desc">
+          Gmail: host <code>smtp.gmail.com</code>, port <code>587</code>, username is your full Gmail address, and the password must be a Google
+          <strong>App Password</strong> (not your normal password). Use your Gmail address as the From Address.
+        </p>
+        <div class="outlined-field-row">
+          <div class="outlined-field">
+            <label for="emailTestTo">Send a test email to</label>
+            <input id="emailTestTo" type="email" [(ngModel)]="emailTestTo" name="emailTestTo" placeholder="Leave blank to send to your own email" />
+          </div>
+          <div class="outlined-field" style="display:flex;align-items:flex-end;">
+            <button type="button" class="btn btn-secondary" (click)="sendEmailTest()" [disabled]="emailTesting">
+              {{ emailTesting ? 'Sending…' : 'Send test email' }}
+            </button>
+          </div>
+        </div>
+        <div *ngIf="emailTestResult" class="alert" role="status"
+             [style.background]="emailTestResult.ok ? '#e8f5e9' : '#fdecea'"
+             [style.color]="emailTestResult.ok ? '#1b5e20' : '#b71c1c'"
+             [style.border-left]="emailTestResult.ok ? '4px solid #43a047' : '4px solid #e53935'"
+             style="margin-top: 12px; padding: 12px;">
+          {{ emailTestResult.message }}
         </div>
       </div>
 

@@ -91,11 +91,11 @@ export class MessageService {
     return this.http.get(`${this.apiUrl}/messages/parent/outbox/${id}`);
   }
 
-  getIncomingFromParents(box: 'admin' | 'accountant'): Observable<any> {
+  getIncomingFromParents(box: 'admin' | 'accountant' | 'all'): Observable<any> {
     return this.http.get(`${this.apiUrl}/messages/incoming/parents`, { params: { box } as any });
   }
 
-  getIncomingFromParentsUnreadCount(box: 'admin' | 'accountant'): Observable<{ count: number }> {
+  getIncomingFromParentsUnreadCount(box: 'admin' | 'accountant' | 'all'): Observable<{ count: number }> {
     return this.http.get<{ count: number }>(`${this.apiUrl}/messages/incoming/parents/unread-count`, {
       params: { box } as any
     });
@@ -116,8 +116,12 @@ export class MessageService {
     return this.http.post(`${this.apiUrl}/messages/incoming/${id}/unread`, {});
   }
 
-  deleteIncomingMessage(id: string): Observable<any> {
-    return this.http.delete(`${this.apiUrl}/messages/incoming/${id}`);
+  deleteIncomingMessage(id: string, box?: 'admin' | 'accountant' | 'all'): Observable<any> {
+    const params: Record<string, string> = {};
+    if (box) {
+      params['box'] = box;
+    }
+    return this.http.delete(`${this.apiUrl}/messages/incoming/${id}`, { params });
   }
 
   replyToIncoming(id: string, subject: string, message: string, files: File[] = []): Observable<any> {
@@ -126,6 +130,26 @@ export class MessageService {
     form.append('message', message);
     files.forEach(f => form.append('attachments', f));
     return this.http.post(`${this.apiUrl}/messages/incoming/${id}/reply`, form);
+  }
+
+  /** Forward an inbox message to another staff inbox or to a specific parent. */
+  forwardIncoming(
+    id: string,
+    payload: {
+      targetType: 'staff' | 'parent';
+      staffBox?: 'admin' | 'accountant';
+      parentId?: string;
+      note?: string;
+      includeAttachments?: boolean;
+      sendEmail?: boolean;
+    },
+    box?: 'admin' | 'accountant' | 'all'
+  ): Observable<any> {
+    const params: Record<string, string> = {};
+    if (box) {
+      params['box'] = box;
+    }
+    return this.http.post(`${this.apiUrl}/messages/incoming/${id}/forward`, payload, { params });
   }
 
   /** Staff outbox: messages sent by the signed-in user (optional box filter for admins). */

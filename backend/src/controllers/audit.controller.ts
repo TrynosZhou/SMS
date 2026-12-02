@@ -167,20 +167,29 @@ export const exportUserSessionsCsv = async (req: AuthRequest, res: Response) => 
     await enrichParentSessionRows(rows);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="user_sessions.csv"');
-    const header = ['Name','Username','Role','Linked Children','Date','Time of Entry','Minutes Spent','Logout Time','Modules','Session ID','IP Address'];
+    const header = ['Name','Username','Role','Linked Children','Date','Time of Entry','Seconds Spent','Logout Time','Modules','Session ID','IP Address'];
     res.write(header.join(',') + '\n');
     for (const s of rows) {
-      const login = s.loginAt ? new Date(s.loginAt) : null;
-      const minutes = Math.max(0, Math.round(Number(s.timeSpentSeconds || 0) / 60));
+      const loginDate = s.loginAt ? new Date(s.loginAt as any) : null;
+      const loginMs = loginDate ? loginDate.getTime() : null;
+      let seconds = 0;
+      if (loginMs) {
+        const endRaw: any = s.logoutAt ?? (s as any).lastActivityAt;
+        const end = endRaw ? (endRaw instanceof Date ? endRaw.getTime() : new Date(endRaw).getTime()) : Date.now();
+        const diff = Math.floor((end - loginMs) / 1000);
+        seconds = diff >= 0 ? diff : Math.max(0, Math.floor(Number(s.timeSpentSeconds || 0)));
+      } else {
+        seconds = Math.max(0, Math.floor(Number(s.timeSpentSeconds || 0)));
+      }
       const line = [
         `"${((s.displayName || s.username || s.userId || '') as any).toString().replace(/"/g,'""')}"`,
         `"${((s.username || '') as any).toString().replace(/"/g,'""')}"`,
         s.role || '',
         `"${(s.linkedChildren || '').replace(/"/g,'""')}"`,
-        login ? login.toISOString().slice(0, 10) : '',
-        login ? login.toISOString().slice(11, 19) : '',
-        String(minutes),
-        s.logoutAt ? new Date(s.logoutAt).toISOString() : '',
+        loginDate ? loginDate.toISOString().slice(0, 10) : '',
+        loginDate ? loginDate.toISOString().slice(11, 19) : '',
+        String(seconds),
+        s.logoutAt ? new Date(s.logoutAt as any).toISOString() : '',
         `"${(s.modules || '').replace(/"/g,'""')}"`,
         s.sessionId || '',
         s.ipAddress || '',

@@ -195,15 +195,29 @@ export class UserLogComponent implements OnInit, OnDestroy {
     return this.sortDir === 'asc' ? '↑' : '↓';
   }
 
-  formatDuration(seconds: number | null | undefined): string {
-    const total = Math.max(0, Number(seconds) || 0);
-    const minutes = Math.floor(total / 60);
-    if (minutes < 60) {
-      return `${minutes} min`;
+  /**
+   * Compute session duration in seconds from the actual login/logout timestamps
+   * rather than relying on the stored timeSpentSeconds (which can be stale or 0).
+   * For active sessions (no logout), uses lastActivityAt as the end time.
+   */
+  computeDurationSeconds(session: any): number {
+    const login = session?.loginAt ? new Date(session.loginAt).getTime() : null;
+    if (!login) {
+      return Math.max(0, Math.floor(Number(session?.timeSpentSeconds) || 0));
     }
-    const hours = Math.floor(minutes / 60);
-    const rem = minutes % 60;
-    return rem ? `${hours}h ${rem}m` : `${hours}h`;
+    const endRaw = session?.logoutAt ?? session?.lastActivityAt;
+    const end = endRaw ? new Date(endRaw).getTime() : Date.now();
+    const diff = Math.floor((end - login) / 1000);
+    if (diff >= 0) {
+      return diff;
+    }
+    // Timestamps inconsistent (e.g. logout before login) — fall back to stored value
+    return Math.max(0, Math.floor(Number(session?.timeSpentSeconds) || 0));
+  }
+
+  formatDuration(session: any): string {
+    const total = this.computeDurationSeconds(session);
+    return `${total} sec`;
   }
 
   formatRole(role: string | null | undefined): string {
@@ -277,7 +291,7 @@ export class UserLogComponent implements OnInit, OnDestroy {
   exportCSV(): void {
     const rows = this.sessions.map(s => {
       const login = s.loginAt ? new Date(s.loginAt) : null;
-      const minutes = Math.max(0, Math.round(Number(s.timeSpentSeconds || 0) / 60));
+      const seconds = this.computeDurationSeconds(s);
       return {
         name: s.displayName || s.username || s.userId || '',
         username: s.username || '',
@@ -285,14 +299,14 @@ export class UserLogComponent implements OnInit, OnDestroy {
         children: this.childList(s).join('; '),
         date: login ? login.toISOString().slice(0, 10) : '',
         entry: login ? login.toISOString().slice(11, 19) : '',
-        minutes: String(minutes),
+        seconds: String(seconds),
         status: this.isSessionActive(s) ? 'Active' : 'Logged out',
         modules: s.modules || '',
         sessionId: s.sessionId || '',
         ipAddress: s.ipAddress || ''
       };
     });
-    const header = ['Name', 'Username', 'Role', 'Linked Children', 'Date', 'Time of Entry', 'Minutes Spent', 'Status', 'Modules', 'Session ID', 'IP Address'];
+    const header = ['Name', 'Username', 'Role', 'Linked Children', 'Date', 'Time of Entry', 'Seconds Spent', 'Status', 'Modules', 'Session ID', 'IP Address'];
     const csv = [
       header.join(','),
       ...rows.map(r =>
@@ -303,7 +317,7 @@ export class UserLogComponent implements OnInit, OnDestroy {
           `"${r.children.replace(/"/g, '""')}"`,
           r.date,
           r.entry,
-          r.minutes,
+          r.seconds,
           r.status,
           `"${r.modules.replace(/"/g, '""')}"`,
           r.sessionId,

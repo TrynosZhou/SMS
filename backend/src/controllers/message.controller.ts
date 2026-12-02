@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { Response } from 'express';
-import { In, IsNull, Not } from 'typeorm';
+import { In, Like } from 'typeorm';
 import { AppDataSource } from '../config/database';
 import { Student } from '../entities/Student';
 import { Parent } from '../entities/Parent';
@@ -13,10 +13,14 @@ import { AuthRequest } from '../middleware/auth';
 import { ParentStudent } from '../entities/ParentStudent';
 import { canAccessStaffMessages, canManageAllMessageBoxes } from '../constants/userRoles';
 import { isPreviewingRole } from '../utils/viewAsRole';
+import { sendTransactionalEmail } from '../utils/mailer';
 import {
+  STAFF_INBOX_TOKENS,
   buildParentMessageRecipients,
-  resolveStaffParentInboxFromQuery,
-  staffInboxMatchesParentMessage,
+  isStaffInboxMessage,
+  parentMessageBoxLabel,
+  resolveStaffInboxBoxes,
+  staffInboxMatchesAny,
 } from '../utils/parentMessageRecipients';
 
 const PARENT_INBOX_RECIPIENTS = ['parent', 'all', 'parents'];
@@ -50,10 +54,6 @@ function removeMessageAttachmentFiles(attachmentsJson: string | null | undefined
 function isParentInboxMessage(msg: Message): boolean {
   const recipient = String(msg.recipients || '').trim().toLowerCase();
   return PARENT_INBOX_RECIPIENTS.includes(recipient);
-}
-
-function isIncomingParentMessage(msg: Message): boolean {
-  return !!msg.parentId && !!msg.senderId && !isParentInboxMessage(msg);
 }
 
 async function resolveStudentForMessage(req: AuthRequest): Promise<Student | null> {
@@ -864,6 +864,31 @@ export const getParentOutboxById = async (req: AuthRequest, res: Response) => {
   }
 };
 
+function parseAttachmentList(json: string | null | undefined): any[] {
+  if (!json) return [];
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Parent-originated messages addressed to any staff inbox. The stored recipients
+ * are the source of truth: we do not require parentId/senderId, so messages whose
+ * sender link was lost (deleted account, legacy rows) still reach the inbox.
+ */
+async function findStaffInboxMessages(
+  where: Partial<Pick<Message, 'isRead'>> = {}
+): Promise<Message[]> {
+  const messageRepository = AppDataSource.getRepository(Message);
+  return messageRepository.find({
+    where: STAFF_INBOX_TOKENS.map((token) => ({ ...where, recipients: Like(`%${token}%`) })),
+    order: { createdAt: 'DESC' },
+  });
+}
+
 export const getIncomingFromParents = async (req: AuthRequest, res: Response) => {
   try {
     if (!AppDataSource.isInitialized) {
@@ -873,23 +898,12 @@ export const getIncomingFromParents = async (req: AuthRequest, res: Response) =>
     if (!user || !canAccessStaffMessages(user.role)) {
       return res.status(403).json({ message: 'Access denied. Staff role required.' });
     }
-    const inboxBox = resolveStaffParentInboxFromQuery(user.role, req.query.box as string | undefined);
-    const messageRepository = AppDataSource.getRepository(Message);
+    const boxes = resolveStaffInboxBoxes(user.role, req.query.box as string | undefined);
     const parentRepository = AppDataSource.getRepository(Parent);
-    const messages = await messageRepository.find({
-      where: {
-        parentId: Not(IsNull()),
-        senderId: Not(IsNull()),
-      },
-      order: { createdAt: 'DESC' },
-    });
-    const fromParents = messages.filter(
-      (m) =>
-        !!m.parentId &&
-        !!m.senderId &&
-        staffInboxMatchesParentMessage(m.recipients, inboxBox)
+    const messages = (await findStaffInboxMessages()).filter((m) =>
+      staffInboxMatchesAny(m.recipients, boxes)
     );
-    const parentIds = Array.from(new Set(fromParents.map(m => m.parentId!).filter(Boolean)));
+    const parentIds = Array.from(new Set(messages.map((m) => m.parentId).filter(Boolean) as string[]));
     let parentsById: Record<string, Parent> = {};
     if (parentIds.length > 0) {
       const parents = await parentRepository.findBy({ id: In(parentIds) });
@@ -898,20 +912,24 @@ export const getIncomingFromParents = async (req: AuthRequest, res: Response) =>
         return acc;
       }, {});
     }
-    const result = fromParents.map(m => {
+    const result = messages.map((m) => {
       const parent = m.parentId ? parentsById[m.parentId] : undefined;
       return {
         id: m.id,
         subject: m.subject,
         message: m.message,
         senderName: m.senderName,
-        parentName: parent ? `${parent.firstName} ${parent.lastName}` : 'Parent',
+        parentName: parent
+          ? `${parent.firstName} ${parent.lastName}`.trim()
+          : (m.senderName || 'Parent'),
+        parentId: m.parentId || null,
+        recipientBox: parentMessageBoxLabel(m.recipients),
         createdAt: m.createdAt,
         isRead: !!m.isRead,
-        attachments: m.attachments ? JSON.parse(m.attachments) : []
+        attachments: parseAttachmentList(m.attachments),
       };
     });
-    res.json({ messages: result });
+    res.json({ messages: result, boxes });
   } catch (error: any) {
     res.status(500).json({ message: 'Server error', error: error.message || 'Unknown error' });
   }
@@ -926,21 +944,9 @@ export const getIncomingFromParentsUnreadCount = async (req: AuthRequest, res: R
     if (!user || !canAccessStaffMessages(user.role)) {
       return res.status(403).json({ message: 'Access denied. Staff role required.' });
     }
-    const inboxBox = resolveStaffParentInboxFromQuery(user.role, req.query.box as string | undefined);
-    const messageRepository = AppDataSource.getRepository(Message);
-
-    // Optimized query: count in database instead of fetching all records
-    const unreadFromParents = await messageRepository
-      .createQueryBuilder('m')
-      .where('m.isRead = :isRead', { isRead: false })
-      .andWhere('m.parentId IS NOT NULL')
-      .andWhere('m.senderId IS NOT NULL')
-      .getMany();
-
-    const count = unreadFromParents.filter((m) =>
-      staffInboxMatchesParentMessage(m.recipients, inboxBox)
-    ).length;
-
+    const boxes = resolveStaffInboxBoxes(user.role, req.query.box as string | undefined);
+    const unread = await findStaffInboxMessages({ isRead: false });
+    const count = unread.filter((m) => staffInboxMatchesAny(m.recipients, boxes)).length;
     res.json({ count });
   } catch (error: any) {
     console.error('[getIncomingFromParentsUnreadCount] Error:', error);
@@ -1037,13 +1043,13 @@ export const deleteIncomingMessage = async (req: AuthRequest, res: Response) => 
     }
 
     const { id } = req.params as { id: string };
-    const inboxBox = resolveStaffParentInboxFromQuery(user.role, req.query.box as string | undefined);
+    const boxes = resolveStaffInboxBoxes(user.role, req.query.box as string | undefined);
     const messageRepository = AppDataSource.getRepository(Message);
     const msg = await messageRepository.findOne({ where: { id } });
-    if (!msg || !isIncomingParentMessage(msg)) {
+    if (!msg || !isStaffInboxMessage(msg.recipients)) {
       return res.status(404).json({ message: 'Message not found' });
     }
-    if (!staffInboxMatchesParentMessage(msg.recipients, inboxBox)) {
+    if (!staffInboxMatchesAny(msg.recipients, boxes)) {
       return res.status(403).json({ message: 'You do not have permission to delete this message.' });
     }
 
@@ -1103,6 +1109,196 @@ export const replyToIncomingMessage = async (req: AuthRequest, res: Response) =>
       createdAt: saved.createdAt
     });
   } catch (error: any) {
+    res.status(500).json({ message: 'Server error', error: error.message || 'Unknown error' });
+  }
+};
+
+/**
+ * Copy attachment files for a forwarded message so deleting the original
+ * (which unlinks its files) cannot break the forwarded copy.
+ */
+function copyMessageAttachments(attachmentsJson: string | null | undefined): string | null {
+  const list = parseAttachmentList(attachmentsJson);
+  if (list.length === 0) {
+    return null;
+  }
+  const uploadsRoot = path.resolve(process.cwd(), 'uploads');
+  const destDir = path.join(uploadsRoot, 'parent-messages');
+  const copied: string[] = [];
+  for (const item of list) {
+    try {
+      const rel = String(typeof item === 'string' ? item : item?.url || '').replace(/^\//, '');
+      if (!rel.startsWith('uploads/')) {
+        continue;
+      }
+      const source = path.resolve(process.cwd(), rel);
+      if (!source.startsWith(uploadsRoot + path.sep) || !fs.existsSync(source)) {
+        continue;
+      }
+      fs.mkdirSync(destDir, { recursive: true });
+      const originalName = path.basename(source).replace(/^\d+-\d+-/, '');
+      const newName = `${Date.now()}-${Math.round(Math.random() * 1e9)}-${originalName}`;
+      fs.copyFileSync(source, path.join(destDir, newName));
+      copied.push(`/uploads/parent-messages/${newName}`);
+    } catch {
+      // Best-effort: skip attachments that cannot be copied
+    }
+  }
+  return copied.length > 0 ? JSON.stringify(copied) : null;
+}
+
+function escapeHtml(value: string): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Forward an inbox message to another staff inbox (Administration / Accountant)
+ * or to a specific parent. The original stays untouched; a new message is created.
+ */
+export const forwardIncomingMessage = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!AppDataSource.isInitialized) {
+      await AppDataSource.initialize();
+    }
+    const user = req.user;
+    if (!user || !canAccessStaffMessages(user.role)) {
+      return res.status(403).json({ message: 'Access denied. Staff role required.' });
+    }
+    const { id } = req.params as { id: string };
+    const { targetType, staffBox, parentId, note, includeAttachments, sendEmail } = (req.body || {}) as {
+      targetType?: string;
+      staffBox?: string;
+      parentId?: string;
+      note?: string;
+      includeAttachments?: boolean;
+      sendEmail?: boolean;
+    };
+
+    const repo = AppDataSource.getRepository(Message);
+    const original = await repo.findOne({ where: { id } });
+    if (!original || !isStaffInboxMessage(original.recipients)) {
+      return res.status(404).json({ message: 'Message not found' });
+    }
+    const boxes = resolveStaffInboxBoxes(user.role, req.query.box as string | undefined);
+    if (!staffInboxMatchesAny(original.recipients, boxes)) {
+      return res.status(403).json({ message: 'You do not have permission to forward this message.' });
+    }
+
+    let recipients: string;
+    let targetParent: Parent | null = null;
+    let targetLabel: string;
+
+    if (targetType === 'staff') {
+      const box = String(staffBox || '').toLowerCase();
+      if (box !== 'admin' && box !== 'accountant') {
+        return res.status(400).json({ message: 'Choose the Administration or Accountant inbox.' });
+      }
+      if (staffInboxMatchesAny(original.recipients, [box])) {
+        return res.status(400).json({ message: 'This message is already in that inbox.' });
+      }
+      recipients = buildParentMessageRecipients(box as 'admin' | 'accountant');
+      targetLabel = box === 'accountant' ? 'the Accountant inbox' : 'the Administration inbox';
+    } else if (targetType === 'parent') {
+      if (!parentId) {
+        return res.status(400).json({ message: 'Choose a parent to forward to.' });
+      }
+      targetParent = await AppDataSource.getRepository(Parent).findOne({ where: { id: parentId } });
+      if (!targetParent) {
+        return res.status(404).json({ message: 'Parent not found' });
+      }
+      recipients = 'parent';
+      targetLabel = `${targetParent.firstName || ''} ${targetParent.lastName || ''}`.trim() || 'the parent';
+    } else {
+      return res.status(400).json({ message: 'Forward target must be staff or parent.' });
+    }
+
+    let originalFrom = original.senderName || 'Parent';
+    if (original.parentId) {
+      const originalParent = await AppDataSource.getRepository(Parent).findOne({ where: { id: original.parentId } });
+      if (originalParent) {
+        originalFrom = `${originalParent.firstName || ''} ${originalParent.lastName || ''}`.trim() || originalFrom;
+      }
+    }
+    const originalDate = new Date(original.createdAt).toLocaleString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const subject = /^fwd:/i.test(original.subject || '')
+      ? original.subject
+      : `Fwd: ${original.subject || '(No subject)'}`;
+    const intro = typeof note === 'string' && note.trim() ? `${note.trim()}\n\n` : '';
+    const body =
+      `${intro}---------- Forwarded message ----------\n` +
+      `From: ${originalFrom}\n` +
+      `Date: ${originalDate}\n` +
+      `Subject: ${original.subject || '(No subject)'}\n\n` +
+      `${original.message || ''}`;
+
+    const wantsAttachments = includeAttachments === undefined ? true : !!includeAttachments;
+    const record = repo.create({
+      subject,
+      message: body,
+      recipients,
+      senderId: user.id,
+      senderName: user.email || 'School Staff',
+      parentId: targetParent ? targetParent.id : undefined,
+      isRead: false,
+      attachments: wantsAttachments ? copyMessageAttachments(original.attachments) : null,
+    });
+    const saved = await repo.save(record);
+
+    // When forwarding to a parent, also email them at the address on file (looked up
+    // server-side, never taken from the request). A failed email never undoes the forward.
+    let resultMessage = `Message forwarded to ${targetLabel}.`;
+    let emailSent = false;
+    let emailError: string | undefined;
+    if (targetParent) {
+      const wantsEmail = sendEmail === undefined ? true : !!sendEmail;
+      const to = String(targetParent.email || '').trim();
+      if (wantsEmail && !to) {
+        resultMessage = `Message forwarded to ${targetLabel}. They have no email address on file, so it was delivered to their portal inbox only.`;
+      } else if (wantsEmail) {
+        const settings = await AppDataSource.getRepository(Settings).findOne({
+          where: {},
+          order: { createdAt: 'DESC' },
+        });
+        const schoolName = settings?.schoolName || 'School';
+        const attachmentNote = saved.attachments
+          ? '\n\n(Attachments are available in your parent portal inbox.)'
+          : '';
+        const text = `${body}${attachmentNote}\n\n— ${schoolName}`;
+        const html =
+          `<div style="font-family: Arial, sans-serif; line-height: 1.5; white-space: pre-wrap;">${escapeHtml(body)}${escapeHtml(attachmentNote)}</div>` +
+          `<p style="font-family: Arial, sans-serif; color: #64748b;">— ${escapeHtml(schoolName)}</p>`;
+        const result = await sendTransactionalEmail(to, subject, text, html);
+        if (result.ok) {
+          emailSent = true;
+          resultMessage = `Message forwarded to ${targetLabel} and emailed to ${to}.`;
+        } else {
+          emailError = result.error || 'Unknown error';
+          console.warn('[forwardIncomingMessage] Email not sent:', emailError);
+          resultMessage = `Message forwarded to ${targetLabel}'s portal inbox, but the email to ${to} could not be sent (${emailError}).`;
+        }
+      }
+    }
+
+    res.json({
+      success: true,
+      message: resultMessage,
+      emailSent,
+      emailError,
+      id: saved.id,
+      createdAt: saved.createdAt,
+    });
+  } catch (error: any) {
+    console.error('Error forwarding incoming message:', error);
     res.status(500).json({ message: 'Server error', error: error.message || 'Unknown error' });
   }
 };

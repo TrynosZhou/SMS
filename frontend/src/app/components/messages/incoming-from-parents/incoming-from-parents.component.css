@@ -1376,3 +1376,402 @@
     padding: 0;
   }
 }
+
+/* ---- Inbox switcher, hidden-filter banner, combined-view box tags ---- */
+.mi-box-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.mi-box-switch__label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mi-muted);
+  margin-right: 4px;
+}
+
+.mi-filter-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 0.85rem;
+}
+
+.mi-box-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #eef2f7;
+  color: var(--mi-navy);
+  border: 1px solid var(--mi-border);
+  white-space: nowrap;
+}
+
+/* ---- Gmail-style list (screenshot layout) ---- */
+.mi-gm {
+  padding: 0;
+  overflow: hidden;
+}
+
+.mi-gm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--mi-border);
+  background: #fff;
+}
+
+.mi-gm-toolbar__spacer,
+.mi-gm-spacer {
+  flex: 1;
+}
+
+.mi-gm-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+}
+
+.mi-gm-check input {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.mi-gm-iconbtn {
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #475569;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mi-gm-iconbtn:hover:not(:disabled) {
+  background: #eef2f7;
+}
+
+.mi-gm-iconbtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mi-gm-linkbtn {
+  border: none;
+  background: transparent;
+  color: var(--mi-navy);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px 8px;
+}
+
+.mi-gm-section {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 8px 8px;
+  background: #fff;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.mi-gm-caret {
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.mi-gm-section__title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--mi-navy);
+}
+
+.mi-gm-section__badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--mi-navy);
+  color: #fff;
+}
+
+.mi-gm-range {
+  font-size: 0.78rem;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.mi-gm-rows {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+}
+
+.mi-gm-row {
+  display: grid;
+  grid-template-columns: auto auto auto minmax(120px, 200px) minmax(0, 1fr) auto;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px 8px 8px;
+  border-bottom: 1px solid #eef2f7;
+  cursor: default;
+  transition: background 0.12s;
+}
+
+.mi-gm-row:hover {
+  background: #f1f5f9;
+  box-shadow: inset 1px 0 0 #e2e8f0, 0 1px 0 #e2e8f0;
+}
+
+.mi-gm-row--selected {
+  background: #e8f0fe;
+}
+
+.mi-gm-row .mi-gm-check {
+  padding-top: 4px;
+}
+
+.mi-gm-star {
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+
+.mi-gm-star--on {
+  color: #f59e0b;
+}
+
+.mi-gm-importance {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #eef2f7;
+  color: var(--mi-navy);
+  margin-top: 3px;
+}
+
+.mi-gm-main {
+  display: contents;
+}
+
+.mi-gm-sender {
+  grid-column: 4;
+  grid-row: 1;
+  font-size: 0.88rem;
+  color: #334155;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  padding-top: 2px;
+}
+
+.mi-gm-subject-line {
+  grid-column: 5;
+  grid-row: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.88rem;
+  color: #475569;
+  cursor: pointer;
+  padding-top: 2px;
+}
+
+.mi-gm-subject {
+  color: #334155;
+}
+
+.mi-gm-snippet {
+  color: #64748b;
+}
+
+.mi-gm-attachments {
+  grid-column: 5;
+  grid-row: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.mi-gm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 3px 8px 3px 4px;
+  border: 1px solid var(--mi-border);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 0.75rem;
+  color: #334155;
+}
+
+.mi-gm-chip__type {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #ea4335;
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 700;
+}
+
+.mi-gm-chip__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mi-gm-meta {
+  grid-column: 6;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.mi-gm-time {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.mi-gm-trash {
+  border: none;
+  background: transparent;
+  opacity: 0.35;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.mi-gm-row:hover .mi-gm-trash {
+  opacity: 1;
+}
+
+.mi-gm-row--unread .mi-gm-sender,
+.mi-gm-row--unread .mi-gm-subject,
+.mi-gm-row--unread .mi-gm-time {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.mi-gm-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--mi-border);
+  background: #fff;
+}
+
+@media (max-width: 720px) {
+  .mi-gm-row {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+  }
+  .mi-gm-importance {
+    display: none;
+  }
+  .mi-gm-sender,
+  .mi-gm-subject-line,
+  .mi-gm-attachments {
+    grid-column: 3;
+  }
+  .mi-gm-meta {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  .mi-gm-sender {
+    grid-row: 1;
+  }
+  .mi-gm-subject-line {
+    grid-row: 2;
+  }
+  .mi-gm-attachments {
+    grid-row: 3;
+  }
+}
+
+/* ---- Full-message reading view: list is replaced by the message, full width ---- */
+.mi-main--reading {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mi-main--reading .mi-panel--detail {
+  width: 100%;
+  max-width: none;
+}
+
+/* ---- Inbox list uses the full page width (no side placeholder panel) ---- */
+.mi-main {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---- Forward panel ---- */
+.mi-forward-panel .mi-chips {
+  display: flex;
+  gap: 8px;
+}
+
+.mi-forward-parent-list {
+  margin-top: 8px;
+  width: 100%;
+}
+
+.mi-forward-attach {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: #334155;
+  cursor: pointer;
+}
+
+.mi-forward-hint {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  color: var(--mi-muted);
+}
+
+.mi-forward-email[readonly] {
+  background: #f1f5f9;
+  color: #0f172a;
+  cursor: default;
+  margin-bottom: 8px;
+}

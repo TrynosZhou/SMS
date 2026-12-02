@@ -232,7 +232,7 @@
               <td [title]="s.loginAt">{{ s.loginAt | date:'medium' }}</td>
               <td [title]="s.lastActivityAt">{{ s.lastActivityAt ? (s.lastActivityAt | date:'medium') : '—' }}</td>
               <td [title]="s.logoutAt">{{ s.logoutAt ? (s.logoutAt | date:'medium') : '—' }}</td>
-              <td>{{ formatDuration(s.timeSpentSeconds) }}</td>
+              <td>{{ formatDuration(s) }}</td>
               <td>
                 <div class="ul-session-id" *ngIf="s.sessionId; else noSession">
                   <code>{{ truncateSessionId(s.sessionId) }}</code>

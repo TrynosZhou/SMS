@@ -14,7 +14,8 @@ import {
   createUniformItem,
   updateUniformItem,
   deleteUniformItem,
-  resetSystemData
+  resetSystemData,
+  sendSettingsTestEmail
 } from '../controllers/settings.controller';
 
 const router = Router();
@@ -25,6 +26,7 @@ router.use(authenticate);
 
 router.get('/', getSettings);
 router.put('/', authorize(UserRole.ADMIN, UserRole.SUPERADMIN), requirePermission('settings', 'edit'), updateSettings);
+router.post('/test-email', authorize(UserRole.ADMIN, UserRole.SUPERADMIN), requirePermission('settings', 'edit'), sendSettingsTestEmail);
 router.get('/active-term', getActiveTerm);
 router.get('/reminders', getYearEndReminders);
 router.get('/uniform-items', authorize(UserRole.ADMIN, UserRole.SUPERADMIN, UserRole.ACCOUNTANT), getUniformItems);
