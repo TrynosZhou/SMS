@@ -5,7 +5,8 @@ import { UserRole } from '../entities/User';
 import { UserSessionLog } from '../entities/UserSessionLog';
 import { ModuleAccessLog } from '../entities/ModuleAccessLog';
 import { Settings } from '../entities/Settings';
-import { SelectQueryBuilder } from 'typeorm';
+import { SelectQueryBuilder, IsNull } from 'typeorm';
+import { closeStaleSessions, closeSessionAtLastActivity, STALE_SESSION_MS } from '../utils/sessionLogClose';
 import {
   buildUserSessionsFilterSummary,
   createUserSessionsPDF,
@@ -63,10 +64,30 @@ export const logActivity = async (req: AuthRequest, res: Response) => {
     const ipAddress = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || (req.socket && (req.socket.remoteAddress || (req.connection as any)?.remoteAddress)) || (req as any).ip || null;
     const userAgent = (req.headers['user-agent'] as string) || null;
     const repo = AppDataSource.getRepository(UserSessionLog);
-    let session = await repo.findOne({
-      where: { userId: user.id, logoutAt: null },
-      order: { loginAt: 'DESC' }
-    });
+    let session: UserSessionLog | null = null;
+    if (sessionId) {
+      const bySessionId = await repo.findOne({ where: { userId: user.id, sessionId }, order: { loginAt: 'DESC' } });
+      if (bySessionId && bySessionId.logoutAt) {
+        // This session was already closed; a late heartbeat must not reopen it or spawn a ghost session.
+        return res.json({ message: 'Session already closed' });
+      }
+      session = bySessionId;
+    }
+    if (!session) {
+      session = await repo.findOne({
+        where: { userId: user.id, logoutAt: IsNull() },
+        order: { loginAt: 'DESC' }
+      });
+    }
+    // An "open" session with no activity for a long time is a leftover (tab closed / never logged out).
+    // End it at its last activity and start a fresh session instead of stretching it across days.
+    if (session) {
+      const last = session.lastActivityAt ? new Date(session.lastActivityAt) : new Date(session.loginAt);
+      if (Date.now() - last.getTime() > STALE_SESSION_MS) {
+        await closeSessionAtLastActivity(session);
+        session = null;
+      }
+    }
     if (!session) {
       const parentSnap = await resolveParentLoginSnapshot(user);
       session = repo.create({
@@ -128,6 +149,7 @@ export const getUserSessions = async (req: AuthRequest, res: Response) => {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     await ensureParentSessionLogColumns();
     const { page = '1', limit = '20', sortKey = 'loginAt', sortDir = 'DESC' } = req.query as any;
+    await closeStaleSessions();
     const repo = AppDataSource.getRepository(UserSessionLog);
     const qb = repo.createQueryBuilder('s')
       .where('LOWER(s.role) IN (:...roles)', { roles: USER_LOG_ROLES });
@@ -156,6 +178,7 @@ export const exportUserSessionsCsv = async (req: AuthRequest, res: Response) => 
     }
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const { sortKey = 'loginAt', sortDir = 'DESC' } = req.query as any;
+    await closeStaleSessions();
     const repo = AppDataSource.getRepository(UserSessionLog);
     const qb = repo.createQueryBuilder('s').where('LOWER(s.role) IN (:...roles)', { roles: USER_LOG_ROLES });
     applyUserSessionFilters(qb, req.query as any);
@@ -211,6 +234,7 @@ export const exportUserSessionsPdf = async (req: AuthRequest, res: Response) => 
     }
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
     const { sortKey = 'loginAt', sortDir = 'DESC' } = req.query as any;
+    await closeStaleSessions();
     const repo = AppDataSource.getRepository(UserSessionLog);
     const qb = repo.createQueryBuilder('s').where('LOWER(s.role) IN (:...roles)', { roles: USER_LOG_ROLES });
     applyUserSessionFilters(qb, req.query as any);

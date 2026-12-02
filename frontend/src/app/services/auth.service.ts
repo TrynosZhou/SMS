@@ -67,9 +67,11 @@ export class AuthService {
       this.currentUserSubject.next(JSON.parse(user));
     }
     this.initInactivityTracking();
-    // Record a logout (best-effort) when the tab/window is closed so session
-    // duration is captured even without an explicit sign-out.
-    window.addEventListener('beforeunload', () => this.sendBeaconLogout());
+    // Resume the heartbeat after a page refresh. Tab-close is handled server-side:
+    // sessions with no heartbeat are closed at their last activity time.
+    if (token && user) {
+      this.startHeartbeat();
+    }
   }
 
   login(identifier: string, password: string, teacherId?: string): Observable<any> {
@@ -552,6 +554,12 @@ export class AuthService {
         this.stopHeartbeat();
         return;
       }
+      // Only report activity when the user actually interacted since the last beat, so
+      // "last activity" reflects real use and differs from the logout time when idle.
+      const lastInteraction = Number(localStorage.getItem(this.lastActivityKey) || 0);
+      if (!lastInteraction || Date.now() - lastInteraction > this.heartbeatIntervalMs * 1.5) {
+        return;
+      }
       this.sendHeartbeat().catch(() => {});
     }, this.heartbeatIntervalMs);
   }
@@ -587,34 +595,17 @@ export class AuthService {
     if (!token) {
       return Promise.resolve();
     }
+    const sessionId = sessionStorage.getItem('sessionId') || '';
+    // keepalive lets the request finish even though the app navigates away immediately.
     return fetch(`${this.apiUrl}/auth/logout`, {
       method: 'POST',
-      credentials: 'include',
-      headers: { Authorization: `Bearer ${token}` }
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(sessionId ? { 'X-Session-Id': sessionId } : {})
+      },
+      body: JSON.stringify({ sessionId })
     }).then(() => undefined);
   }
-
-  /**
-   * Best-effort logout when the page is unloaded. Uses sendBeacon so the
-   * request has a chance to complete even while the tab is closing.
-   */
-  private sendBeaconLogout(): void {
-    const token = this.getToken();
-    if (!token) {
-      return;
-    }
-    try {
-      const url = `${this.apiUrl}/auth/logout`;
-      const body = new Blob([JSON.stringify({})], { type: 'application/json' });
-      // sendBeacon does not allow custom headers, so the token is appended to
-      // the body and the backend logout reads it via the auth middleware
-      // (Authorization header is not available on beacon requests).
-      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-        navigator.sendBeacon(`${url}?token=${encodeURIComponent(token)}`, body);
-      }
-    } catch {
-      // Ignore — the page is closing anyway.
-    }
-  }
 }
-

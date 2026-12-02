@@ -1044,6 +1044,8 @@ export const login = async (req: Request, res: Response) => {
       const repo = AppDataSource.getRepository(UserSessionLog);
       const crypto = require('crypto');
       const sessionId: string = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : crypto.createHash('sha256').update(`${user.id}-${Date.now()}`).digest('hex');
+      // Close any leftover open sessions for this user (e.g. tab closed without logging out).
+      try { await require('../utils/sessionLogClose').closeOpenSessionsForUser(user.id, null); } catch {}
       const parentSnap = await resolveParentLoginSnapshot(user);
       const session = repo.create({
         userId: user.id,
@@ -1630,29 +1632,22 @@ export const logout = async (req: Request, res: Response) => {
         (req.body?.token as string);
       if (bearerToken && process.env.JWT_SECRET) {
         try {
-          const decoded = jwt.verify(bearerToken, process.env.JWT_SECRET) as { userId: string };
+          // ignoreExpiration: logout after an inactivity timeout happens with an expired token,
+          // and the session must still be closed.
+          const decoded = jwt.verify(bearerToken, process.env.JWT_SECRET, { ignoreExpiration: true }) as { userId: string };
           if (decoded?.userId) {
             user = await AppDataSource.getRepository(User).findOne({ where: { id: decoded.userId } });
           }
         } catch {
-          // Token invalid/expired — still return success to the client.
+          // Token invalid — still return success to the client.
         }
       }
     }
     if (!user) return res.json({ message: 'Logged out successfully' });
-    const { UserSessionLog } = require('../entities/UserSessionLog');
-    const repo = AppDataSource.getRepository(UserSessionLog);
-    const session = await repo.findOne({
-      where: { userId: user.id, logoutAt: null },
-      order: { loginAt: 'DESC' }
-    });
-    if (session) {
-      const now = new Date();
-      session.logoutAt = now;
-      session.lastActivityAt = now;
-      session.timeSpentSeconds = Math.max(0, Math.floor((now.getTime() - session.loginAt.getTime()) / 1000));
-      await repo.save(session);
-    }
+    const sessionId =
+      (req.headers['x-session-id'] as string) || (req.body?.sessionId as string) || (req.query?.sessionId as string) || null;
+    const { closeOpenSessionsForUser } = require('../utils/sessionLogClose');
+    await closeOpenSessionsForUser(user.id, sessionId);
     return res.json({ message: 'Logged out successfully' });
   } catch (e: any) {
     console.warn('[Logout] Failed to close session log:', e?.message);
